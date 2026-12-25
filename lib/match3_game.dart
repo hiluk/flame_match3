@@ -125,7 +125,9 @@ class Match3Game extends FlameGame {
       CascadeStep(effect: ChargeEffect.bonuses) => 'Заряд: три бонуса!',
       CascadeStep(chain: 0) => 'Ходов нет, перемешиваем',
       CascadeStep(chain: 1) => '',
-      CascadeStep(:final chain) => 'Каскад ×$chain',
+      CascadeStep(:final chain, :final multiplier) when chain > multiplier =>
+        'Каскад $chain: очки ×$multiplier',
+      CascadeStep(:final multiplier) => 'Каскад ×$multiplier',
     };
     _message.scale = Vector2.all(1 + 0.12 * intensity(step));
     if (step.effect != null) {

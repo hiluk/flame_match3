@@ -2,8 +2,11 @@ import 'dart:math';
 
 const boardSize = 7;
 const movesPerGame = 20;
-const goalScore = 4500;
+const goalScore = 4000;
 const pointsPerGem = 10;
+
+/// Потолок множителя каскада: без него одна длинная цепочка выигрывает партию.
+const maxMultiplier = 3;
 
 /// Сколько убранных фишек заполняют шкалу. Партия начинается не с нуля:
 /// начатую шкалу охотнее доводят до конца.
@@ -50,8 +53,11 @@ class CascadeStep {
   final Map<Gem, Cell> created;
   final List<List<Gem>> grid;
 
-  /// Номер звена, он же множитель очков. Ноль, если фишки не убирались.
+  /// Номер звена. Ноль, если фишки не убирались.
   final int chain;
+
+  /// Во сколько раз звено умножило очки.
+  int get multiplier => min(chain, maxMultiplier);
 
   /// Общий счёт после этого звена.
   final int score;
@@ -109,11 +115,15 @@ class Match3 {
       ),
     ];
     var chain = 1;
+    // Не больше одного эффекта за ход: лишний заряд ждёт следующего хода,
+    // иначе эффекты подпитывают сами себя.
+    var discharged = false;
     while (true) {
       final runs = findRuns(_grid);
       if (runs.isNotEmpty) {
         steps.add(_clear(runs, chain: ++chain));
-      } else if (charge >= chargeGoal) {
+      } else if (charge >= chargeGoal && !discharged) {
+        discharged = true;
         charge -= chargeGoal;
         final effect =
             ChargeEffect.values[_rng.nextInt(ChargeEffect.values.length)];
@@ -272,7 +282,7 @@ class Match3 {
     }
 
     final removed = [for (final cell in cleared) _at(cell)];
-    score += cleared.length * pointsPerGem * chain;
+    score += cleared.length * pointsPerGem * min(chain, maxMultiplier);
     charge += cleared.length;
     _drop(cleared, created);
     return CascadeStep(

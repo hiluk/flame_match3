@@ -164,9 +164,38 @@ void main() {
       } else {
         expect(step.score, greaterThan(before.score));
       }
-      expect(game.charge, lessThan(chargeGoal));
+      expect(steps.where((step) => step.effect != null), hasLength(1));
     }
     expect(seen, ChargeEffect.values.toSet());
+  });
+
+  test('множитель каскада растёт только до потолка', () {
+    final multipliers = <int, int>{};
+    for (var seed = 0; seed < 300; seed++) {
+      final game = Match3(Random(seed));
+      final (a, b) = validMoves(game.grid).first;
+      var score = 0;
+      for (final step in game.swap(a, b)) {
+        if (step.chain == 0) continue;
+        final points = (step.score - score) ~/ pointsPerGem;
+        expect(points, step.removed.length * step.multiplier);
+        multipliers[step.chain] = step.multiplier;
+        score = step.score;
+      }
+    }
+    expect(multipliers[2], 2);
+    expect(multipliers[maxMultiplier + 1], maxMultiplier);
+  });
+
+  test('первый ход не выигрывает партию', () {
+    for (var seed = 0; seed < 5000; seed++) {
+      final rng = Random(seed);
+      final game = Match3(rng);
+      final moves = validMoves(game.grid);
+      final (a, b) = moves[rng.nextInt(moves.length)];
+      game.swap(a, b);
+      expect(game.status, GameStatus.playing, reason: 'seed $seed');
+    }
   });
 
   test('найдены ровно те ходы, что дают ряд', () {
