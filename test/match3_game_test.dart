@@ -15,10 +15,17 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final game = Match3Game(rng: Random(3));
+    final sounds = <String>[];
+    final game = Match3Game(rng: Random(3), playSound: sounds.add);
     await tester.pumpWidget(GameWidget(game: game));
     await tester.pump();
     await tester.pump();
+
+    for (final muted in [true, false]) {
+      await tester.tapAt(const Offset(340, 660));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(game.muted, muted);
+    }
 
     Offset center(Cell cell) =>
         Offset(18 + (cell.col + 0.5) * 52, 140 + (cell.row + 0.5) * 52);
@@ -40,12 +47,34 @@ void main() {
       }
     }
 
+    final won = game.model.status == GameStatus.won;
+    expect(sounds, contains('chain_1.wav'));
+    expect(sounds.last, won ? 'win.wav' : 'lose.wav');
+    expect(game.best, game.model.score);
+    // Тряска возвращает поле на место.
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
-    await tester.pump();
+    expect(game.board.position.x, closeTo(18, 0.01));
+
     await tester.tapAt(const Offset(200, 350));
     // Дольше таймера, которым Flutter отличает касание от жеста.
     await tester.pump(const Duration(milliseconds: 100));
     expect(game.model.status, GameStatus.playing);
     expect(game.model.movesLeft, movesPerGame);
+  });
+
+  test('обычный ход не получает яркого отклика', () {
+    CascadeStep step({required int chain, required int removed}) => CascadeStep(
+      removed: List.filled(removed, Gem(GemColor.red)),
+      created: const {},
+      grid: const [],
+      chain: chain,
+      score: 0,
+      charge: 0,
+    );
+    expect(intensity(step(chain: 1, removed: 3)), 0);
+    expect(intensity(step(chain: 2, removed: 3)), 1);
+    expect(intensity(step(chain: 1, removed: 14)), 2);
+    expect(intensity(step(chain: 9, removed: 49)), 5);
   });
 }

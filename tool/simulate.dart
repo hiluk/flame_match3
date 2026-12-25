@@ -27,7 +27,7 @@ void main() {
       var game = Match3(rng);
       for (var move = 0; move < movesPerGame; move++) {
         // Счёт копим отдельно, чтобы победа не обрывала партию.
-        game = Match3.from(game.grid, rng);
+        game = Match3.from(game.grid, rng)..charge = game.charge;
         final (a, b) = choose(game, rng);
         game.swap(a, b);
         total += game.score;
