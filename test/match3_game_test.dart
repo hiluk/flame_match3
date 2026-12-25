@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flame_match3/game_bloc.dart';
 import 'package:flame_match3/match3.dart';
@@ -64,6 +65,36 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(bloc.state.phase, GamePhase.playing);
     expect(bloc.state.movesLeft, movesPerGame);
+  });
+
+  testWidgets('подсказка новой партии не наследует масштаб каскада', (
+    tester,
+  ) async {
+    final bloc = GameBloc(rng: Random(4));
+    addTearDown(bloc.close);
+    final game = Match3Game(bloc: bloc);
+    await tester.pumpWidget(GameWidget(game: game));
+    await tester.pump();
+    await tester.pump();
+
+    final hint = game.world
+        .descendants()
+        .whereType<TextComponent>()
+        .singleWhere((view) => view.text == 'Меняйте соседние фишки свайпом');
+    while (!bloc.state.phase.isOver) {
+      final (a, b) = validMoves(bloc.state.grid).first;
+      bloc.add(SwapRequested(a, b));
+      do {
+        await tester.pump(const Duration(milliseconds: 16));
+      } while (bloc.state.phase == GamePhase.resolving);
+    }
+    expect(hint.scale.x, greaterThan(1), reason: 'нужен каскад в конце');
+
+    bloc.add(const RestartRequested());
+    await tester.pump();
+    await tester.pump();
+    expect(hint.text, 'Меняйте соседние фишки свайпом');
+    expect(hint.scale.x, 1);
   });
 
   test('обычный ход не получает яркого отклика', () {
