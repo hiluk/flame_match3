@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flame/game.dart';
+import 'package:flame_match3/game_bloc.dart';
 import 'package:flame_match3/match3.dart';
 import 'package:flame_match3/match3_game.dart';
 import 'package:flutter/widgets.dart';
@@ -16,7 +17,9 @@ void main() {
     addTearDown(tester.view.reset);
 
     final sounds = <String>[];
-    final game = Match3Game(rng: Random(3), playSound: sounds.add);
+    final bloc = GameBloc(rng: Random(3));
+    addTearDown(bloc.close);
+    final game = Match3Game(bloc: bloc, playSound: sounds.add);
     await tester.pumpWidget(GameWidget(game: game));
     await tester.pump();
     await tester.pump();
@@ -24,18 +27,18 @@ void main() {
     for (final muted in [true, false]) {
       await tester.tapAt(const Offset(340, 660));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(game.muted, muted);
+      expect(bloc.state.muted, muted);
     }
 
     Offset center(Cell cell) =>
         Offset(18 + (cell.col + 0.5) * 52, 140 + (cell.row + 0.5) * 52);
 
-    while (game.model.status == GameStatus.playing) {
-      final movesBefore = game.model.movesLeft;
-      final (a, b) = validMoves(game.model.grid).first;
+    while (bloc.state.phase == GamePhase.playing) {
+      final movesBefore = bloc.state.movesLeft;
+      final (a, b) = validMoves(bloc.state.grid).first;
       await tester.dragFrom(center(a), center(b) - center(a));
-      expect(game.model.movesLeft, movesBefore - 1);
-      for (var frame = 0; game.isAnimating; frame++) {
+      expect(bloc.state.movesLeft, movesBefore - 1);
+      for (var frame = 0; bloc.state.phase == GamePhase.resolving; frame++) {
         expect(frame, lessThan(3000), reason: 'анимация зависла');
         await tester.pump(const Duration(milliseconds: 16));
       }
@@ -43,14 +46,14 @@ void main() {
       expect(views, hasLength(49));
       for (final view in views) {
         final row = view.position.y ~/ 52, col = view.position.x ~/ 52;
-        expect(game.model.grid[row][col], same(view.gem));
+        expect(bloc.state.grid[row][col], same(view.gem));
       }
     }
 
-    final won = game.model.status == GameStatus.won;
+    final won = bloc.state.phase == GamePhase.won;
     expect(sounds, contains('chain_1.wav'));
     expect(sounds.last, won ? 'win.wav' : 'lose.wav');
-    expect(game.best, game.model.score);
+    expect(bloc.state.best, bloc.state.score);
     // Тряска возвращает поле на место.
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
@@ -59,8 +62,8 @@ void main() {
     await tester.tapAt(const Offset(200, 350));
     // Дольше таймера, которым Flutter отличает касание от жеста.
     await tester.pump(const Duration(milliseconds: 100));
-    expect(game.model.status, GameStatus.playing);
-    expect(game.model.movesLeft, movesPerGame);
+    expect(bloc.state.phase, GamePhase.playing);
+    expect(bloc.state.movesLeft, movesPerGame);
   });
 
   test('обычный ход не получает яркого отклика', () {
