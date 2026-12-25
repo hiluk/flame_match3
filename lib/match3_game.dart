@@ -101,13 +101,13 @@ class Match3Game extends FlameGame {
 
   void _start(GameState state) {
     board.reset(state.grid);
-    _message.text = 'Меняйте соседние фишки свайпом';
+    _say('Меняйте соседние фишки свайпом');
   }
 
   Future<void> _playTurn(Turn turn) async {
     final (:first, :second, :steps) = turn;
     var score = bloc.state.score;
-    _message.text = '';
+    _say('');
     await board.animateSwap(first, second, returns: steps.isEmpty);
     for (final step in steps) {
       bloc.add(StepShown(step));
@@ -118,8 +118,15 @@ class Match3Game extends FlameGame {
     bloc.add(const TurnShown());
   }
 
+  /// Масштаб задаётся вместе с текстом, чтобы не достался следующей надписи.
+  void _say(String text, {double scale = 1}) {
+    _message
+      ..text = text
+      ..scale = Vector2.all(scale);
+  }
+
   void _announce(CascadeStep step) {
-    _message.text = switch (step) {
+    final text = switch (step) {
       CascadeStep(effect: ChargeEffect.blast) => 'Заряд: взрыв!',
       CascadeStep(effect: ChargeEffect.color) => 'Заряд: один цвет!',
       CascadeStep(effect: ChargeEffect.bonuses) => 'Заряд: три бонуса!',
@@ -129,7 +136,7 @@ class Match3Game extends FlameGame {
         'Каскад $chain: очки ×$multiplier',
       CascadeStep(:final multiplier) => 'Каскад ×$multiplier',
     };
-    _message.scale = Vector2.all(1 + 0.12 * intensity(step));
+    _say(text, scale: 1 + 0.12 * intensity(step));
     if (step.effect != null) {
       _play('charge');
     } else if (step.chain > 0) {
