@@ -5,8 +5,10 @@ import 'package:flame/effects.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
 import 'package:flame/particles.dart';
+import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/material.dart' hide Image;
 
+import 'game_bloc.dart';
 import 'match3.dart';
 
 const _cell = 52.0;
@@ -33,33 +35,20 @@ Vector2 _center(num row, num col) =>
 int intensity(CascadeStep step) =>
     step.chain == 0 ? 0 : min(5, step.chain - 1 + step.removed.length ~/ 7);
 
+/// Сцена: показывает состояние [GameBloc] и сообщает ему о действиях игрока.
 class Match3Game extends FlameGame {
-  Match3Game({Random? rng, this.playSound})
-    : _rng = rng ?? Random(),
-      super(
+  Match3Game({required this.bloc, this.playSound})
+    : super(
         camera: CameraComponent.withFixedResolution(width: 400, height: 700),
       );
 
-  final Random _rng;
+  final GameBloc bloc;
 
   /// Проигрывает файл из assets/audio. Без него игра беззвучна.
   final void Function(String file)? playSound;
-  bool muted = false;
 
-  /// Лучший счёт с момента запуска игры.
-  int best = 0;
-
-  late Match3 model = Match3(_rng);
-  late final board = BoardView(onSwipe: _onSwipe);
-  final _score = TextComponent(
-    position: Vector2(200, 60),
-    anchor: Anchor.center,
-    textRenderer: _text(26),
-  );
-  final _moves = TextComponent(
-    position: Vector2(200, 95),
-    anchor: Anchor.center,
-    textRenderer: _text(18, const Color(0xFFAAB3C5)),
+  late final board = BoardView(
+    onSwipe: (from, to) => bloc.add(SwapRequested(from, to)),
   );
   final _message = TextComponent(
     position: Vector2(200, 570),
@@ -67,57 +56,66 @@ class Match3Game extends FlameGame {
     textRenderer: _text(22, const Color(0xFFE8C547)),
   );
 
-  final _charge = ChargeBar();
-
-  /// Пока каскад проигрывается, ввод закрыт.
-  bool isAnimating = false;
-
   @override
   Color backgroundColor() => const Color(0xFF1B1F2A);
 
   @override
   Future<void> onLoad() async {
     camera.viewfinder.anchor = Anchor.topLeft;
-    await world.addAll([
-      board,
-      _score,
-      _moves,
-      _message,
-      _charge,
-      SoundButton(),
-    ]);
-    _start();
+    await world.add(
+      FlameBlocProvider<GameBloc, GameState>.value(
+        value: bloc,
+        children: [
+          board,
+          HudText(
+            position: Vector2(200, 60),
+            textRenderer: _text(26),
+            label: (state) => 'Очки: ${state.score} / $goalScore',
+          ),
+          HudText(
+            position: Vector2(200, 95),
+            textRenderer: _text(18, const Color(0xFFAAB3C5)),
+            label: (state) => 'Ходов: ${state.movesLeft}',
+          ),
+          _message,
+          ChargeBar(),
+          SoundButton(),
+          FlameBlocListener<GameBloc, GameState>(
+            listenWhen: (previous, state) => previous.phase != state.phase,
+            onNewState: (state) => switch (state.phase) {
+              GamePhase.resolving => _playTurn(state.turn!),
+              GamePhase.won || GamePhase.lost => _finish(state),
+              GamePhase.playing => null,
+            },
+          ),
+          FlameBlocListener<GameBloc, GameState>(
+            listenWhen: (previous, state) =>
+                previous.phase.isOver && !state.phase.isOver,
+            onInitialState: _start,
+            onNewState: _start,
+          ),
+        ],
+      ),
+    );
   }
 
-  void _start() {
-    model = Match3(_rng);
-    board.reset(model.grid);
-    _charge.value = model.charge;
-    _score.text = 'Очки: 0 / $goalScore';
-    _moves.text = 'Ходов: ${model.movesLeft}';
+  void _start(GameState state) {
+    board.reset(state.grid);
     _message.text = 'Меняйте соседние фишки свайпом';
   }
 
-  Future<void> _onSwipe(Cell from, Cell to) async {
-    if (isAnimating || model.status != GameStatus.playing) return;
-    isAnimating = true;
-    final first = model.grid[from.row][from.col];
-    final second = model.grid[to.row][to.col];
-    final scoreBefore = model.score;
-    final steps = model.swap(from, to);
+  Future<void> _playTurn(Turn turn) async {
+    final (:first, :second, :steps) = turn;
+    var score = bloc.state.score;
     _message.text = '';
     await board.animateSwap(first, second, returns: steps.isEmpty);
-    _moves.text = 'Ходов: ${model.movesLeft}';
-    var score = scoreBefore;
     for (final step in steps) {
-      _score.text = 'Очки: ${step.score} / $goalScore';
-      _charge.value = step.charge;
+      bloc.add(StepShown(step));
       _announce(step);
       await board.animateStep(step, gained: step.score - score);
       score = step.score;
     }
-    isAnimating = false;
-    if (model.status != GameStatus.playing) _finish();
+    bloc.add(const TurnShown());
   }
 
   void _announce(CascadeStep step) {
@@ -137,25 +135,34 @@ class Match3Game extends FlameGame {
     }
   }
 
-  void _finish() {
-    final won = model.status == GameStatus.won;
-    final record = model.score > best;
-    best = max(best, model.score);
-    _play(won ? 'win' : 'lose');
+  void _finish(GameState state) {
+    _play(state.phase == GamePhase.won ? 'win' : 'lose');
     world.add(
-      EndPanel(
-        won: won,
-        score: model.score,
-        best: best,
-        isRecord: record,
-        onRestart: _start,
-      ),
+      EndPanel(state, onRestart: () => bloc.add(const RestartRequested())),
     );
   }
 
   void _play(String name) {
-    if (!muted) playSound?.call('$name.wav');
+    if (!bloc.state.muted) playSound?.call('$name.wav');
   }
+}
+
+/// Надпись, которая следит за состоянием партии.
+class HudText extends TextComponent
+    with FlameBlocListenable<GameBloc, GameState> {
+  HudText({
+    required this.label,
+    required super.position,
+    required super.textRenderer,
+  }) : super(anchor: Anchor.center);
+
+  final String Function(GameState state) label;
+
+  @override
+  void onInitialState(GameState state) => text = label(state);
+
+  @override
+  void onNewState(GameState state) => text = label(state);
 }
 
 class BoardView extends PositionComponent with DragCallbacks {
@@ -405,10 +412,9 @@ class GemView extends PositionComponent {
 }
 
 /// Шкала под полем: полная запускает случайный эффект.
-class ChargeBar extends PositionComponent {
+class ChargeBar extends PositionComponent
+    with FlameBlocReader<GameBloc, GameState> {
   ChargeBar() : super(position: Vector2(18, 520), size: Vector2(_board, 14));
-
-  int value = 0;
 
   @override
   void render(Canvas canvas) {
@@ -417,7 +423,7 @@ class ChargeBar extends PositionComponent {
       RRect.fromRectAndRadius(size.toRect(), radius),
       Paint()..color = const Color(0xFF2A3040),
     );
-    final filled = width * min(1, value / chargeGoal);
+    final filled = width * min(1, bloc.state.charge / chargeGoal);
     canvas.drawRRect(
       RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, filled, height), radius),
       Paint()..color = const Color(0xFFE8C547),
@@ -426,34 +432,26 @@ class ChargeBar extends PositionComponent {
 }
 
 class SoundButton extends PositionComponent
-    with TapCallbacks, HasGameReference<Match3Game> {
+    with TapCallbacks, FlameBlocReader<GameBloc, GameState> {
   SoundButton() : super(position: Vector2(250, 640), size: Vector2(132, 44));
 
   @override
-  void onTapDown(TapDownEvent event) => game.muted = !game.muted;
+  void onTapDown(TapDownEvent event) => bloc.add(const SoundToggled());
 
   @override
   void render(Canvas canvas) => _text(16, const Color(0xFFAAB3C5)).render(
     canvas,
-    game.muted ? 'Звук: выкл' : 'Звук: вкл',
+    bloc.state.muted ? 'Звук: выкл' : 'Звук: вкл',
     Vector2(width, height / 2),
     anchor: Anchor.centerRight,
   );
 }
 
 class EndPanel extends PositionComponent with TapCallbacks {
-  EndPanel({
-    required this.won,
-    required this.score,
-    required this.best,
-    required this.isRecord,
-    required this.onRestart,
-  }) : super(size: Vector2(400, 700), priority: 10);
+  EndPanel(this.state, {required this.onRestart})
+    : super(size: Vector2(400, 700), priority: 10);
 
-  final bool won;
-  final int score;
-  final int best;
-  final bool isRecord;
+  final GameState state;
   final VoidCallback onRestart;
 
   @override
@@ -464,6 +462,8 @@ class EndPanel extends PositionComponent with TapCallbacks {
 
   @override
   void render(Canvas canvas) {
+    final GameState(:phase, :score, :best, :isRecord) = state;
+    final won = phase == GamePhase.won;
     canvas.drawRect(size.toRect(), Paint()..color = const Color(0xD91B1F2A));
     void line(String text, double y, double size, [Color? color]) => _text(
       size,
