@@ -2,10 +2,12 @@ import 'dart:math';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
-import 'package:flame_match3/art.dart';
 import 'package:flame_match3/game_bloc.dart';
 import 'package:flame_match3/match3.dart';
 import 'package:flame_match3/match3_game.dart';
+import 'package:flame_match3/skin.dart';
+import 'package:flame_match3/skin_cubit.dart';
+import 'package:flame_match3/skin_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,12 +20,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.runAsync(loadArt);
+    await tester.runAsync(Skin.soft.load);
     final sounds = <String>[];
     final bloc = GameBloc(rng: Random(3));
     addTearDown(bloc.close);
     final game = Match3Game(
       bloc: bloc,
+      skins: SkinCubit(),
       playSound: (file, _) => sounds.add(file),
     );
     await tester.pumpWidget(GameWidget(game: game));
@@ -75,10 +78,10 @@ void main() {
   testWidgets('подсказка новой партии не наследует масштаб каскада', (
     tester,
   ) async {
-    await tester.runAsync(loadArt);
+    await tester.runAsync(Skin.soft.load);
     final bloc = GameBloc(rng: Random(4));
     addTearDown(bloc.close);
-    final game = Match3Game(bloc: bloc);
+    final game = Match3Game(bloc: bloc, skins: SkinCubit());
     await tester.pumpWidget(GameWidget(game: game));
     await tester.pump();
     await tester.pump();
@@ -106,12 +109,13 @@ void main() {
   testWidgets('в звене звучат не больше трёх одинаковых бонусов', (
     tester,
   ) async {
-    await tester.runAsync(loadArt);
+    await tester.runAsync(Skin.soft.load);
     final sounds = <String>[];
     final bloc = GameBloc(rng: Random(5));
     addTearDown(bloc.close);
     final game = Match3Game(
       bloc: bloc,
+      skins: SkinCubit(),
       playSound: (file, _) => sounds.add(file),
     );
     await tester.pumpWidget(GameWidget(game: game));
@@ -138,6 +142,96 @@ void main() {
     }
     expect(sounds.where((file) => file == 'rocket.wav'), hasLength(3));
     expect(sounds.where((file) => file == 'bomb.wav'), hasLength(1));
+  });
+
+  testWidgets('смена стиля ждёт конца хода и не меняет партию', (tester) async {
+    await tester.runAsync(
+      () => Future.wait([Skin.soft.load(), Skin.glass.load()]),
+    );
+    final bloc = GameBloc(rng: Random(6));
+    addTearDown(bloc.close);
+    final skins = SkinCubit()..addWin();
+    addTearDown(skins.close);
+    final game = Match3Game(bloc: bloc, skins: skins);
+    await tester.pumpWidget(GameWidget(game: game));
+    await tester.pump();
+    await tester.pump();
+
+    final (a, b) = validMoves(bloc.state.grid).first;
+    bloc.add(SwapRequested(a, b));
+    await tester.pump(const Duration(milliseconds: 16));
+    skins.select(Skin.glass);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(bloc.state.phase, GamePhase.resolving);
+    expect(game.shownSkin.value, Skin.soft);
+    while (bloc.state.phase == GamePhase.resolving) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final before = bloc.state;
+    // Новая сцена монтируется за несколько кадров.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    expect(game.shownSkin.value, Skin.glass);
+    expect(bloc.state, same(before));
+    final views = game.board.descendants().whereType<GemView>().toList();
+    expect(views.map((view) => view.gem).toSet(), {
+      for (final row in before.grid) ...row,
+    });
+
+    // Ход, сделанный в том же кадре, что и смена стиля, доигрывается.
+    skins.select(Skin.soft);
+    await tester.pump();
+    await tester.pump();
+    final (c, d) = validMoves(bloc.state.grid).first;
+    bloc.add(SwapRequested(c, d));
+    for (var i = 0; i < 3000 && bloc.state.movesLeft == 19; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (var i = 0; i < 3000 && bloc.state.phase == GamePhase.resolving; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(bloc.state.phase, GamePhase.playing);
+    expect(game.shownSkin.value, Skin.soft);
+  });
+
+  testWidgets('в окне выбора закрытый стиль не нажимается', (tester) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(
+      () => Future.wait([for (final skin in Skin.values) skin.load()]),
+    );
+    final bloc = GameBloc(rng: Random(7));
+    addTearDown(bloc.close);
+    final skins = SkinCubit()..addWin();
+    addTearDown(skins.close);
+    final game = Match3Game(bloc: bloc, skins: skins);
+    await tester.pumpWidget(GameWidget(game: game));
+    await tester.pump();
+    await tester.pump();
+    Future<void> tap(double x, double y) async {
+      await tester.tapAt(Offset(x, y));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    bool isOpen() => game.world.children.whereType<SkinPicker>().isNotEmpty;
+
+    await tap(60, 666);
+    expect(isOpen(), isTrue);
+    // Строки идут по порядку стилей: третья закрыта, вторая открыта.
+    await tap(200, 400);
+    expect(isOpen(), isTrue);
+    expect(skins.state.skin, Skin.soft);
+    // Под окном поле, свайп до него не доходит.
+    await tester.dragFrom(const Offset(200, 250), const Offset(52, 0));
+    expect(bloc.state.turn, isNull);
+    await tap(200, 340);
+    expect(isOpen(), isFalse);
+    expect(game.shownSkin.value, Skin.glass);
   });
 
   test('обычный ход не получает яркого отклика', () {

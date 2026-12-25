@@ -34,6 +34,7 @@ dependencies:
   flame_audio: ^2.11.14
   bloc: ^9.2.2
   flame_bloc: ^1.12.21
+  shared_preferences: ^2.5.5
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -48,6 +49,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  shared_preferences_platform_interface: ^2.4.2
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -62,13 +64,12 @@ flutter:
 
   assets:
     - assets/audio/
-    - assets/images/
-  fonts:
-    - family: Unbounded
-      fonts:
-        - asset: assets/fonts/Unbounded-Regular.ttf
-        - asset: assets/fonts/Unbounded-Bold.ttf
-          weight: 700
+    - assets/images/soft/
+    - assets/images/glass/
+    - assets/images/flat/
+    - assets/images/paper/
+    # Шрифт загружается вместе со своим стилем, поэтому раздела fonts нет.
+    - assets/fonts/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
