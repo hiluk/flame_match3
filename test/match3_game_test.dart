@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
+import 'package:flame_match3/art.dart';
 import 'package:flame_match3/game_bloc.dart';
 import 'package:flame_match3/match3.dart';
 import 'package:flame_match3/match3_game.dart';
@@ -17,10 +18,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
+    await tester.runAsync(loadArt);
     final sounds = <String>[];
     final bloc = GameBloc(rng: Random(3));
     addTearDown(bloc.close);
-    final game = Match3Game(bloc: bloc, playSound: sounds.add);
+    final game = Match3Game(
+      bloc: bloc,
+      playSound: (file, _) => sounds.add(file),
+    );
     await tester.pumpWidget(GameWidget(game: game));
     await tester.pump();
     await tester.pump();
@@ -32,7 +37,7 @@ void main() {
     }
 
     Offset center(Cell cell) =>
-        Offset(18 + (cell.col + 0.5) * 52, 140 + (cell.row + 0.5) * 52);
+        Offset(18 + (cell.col + 0.5) * 52, 176 + (cell.row + 0.5) * 52);
 
     while (bloc.state.phase == GamePhase.playing) {
       final movesBefore = bloc.state.movesLeft;
@@ -60,7 +65,7 @@ void main() {
     await tester.pump();
     expect(game.board.position.x, closeTo(18, 0.01));
 
-    await tester.tapAt(const Offset(200, 350));
+    await tester.tapAt(const Offset(200, 474));
     // Дольше таймера, которым Flutter отличает касание от жеста.
     await tester.pump(const Duration(milliseconds: 100));
     expect(bloc.state.phase, GamePhase.playing);
@@ -70,6 +75,7 @@ void main() {
   testWidgets('подсказка новой партии не наследует масштаб каскада', (
     tester,
   ) async {
+    await tester.runAsync(loadArt);
     final bloc = GameBloc(rng: Random(4));
     addTearDown(bloc.close);
     final game = Match3Game(bloc: bloc);
@@ -95,6 +101,43 @@ void main() {
     await tester.pump();
     expect(hint.text, 'Меняйте соседние фишки свайпом');
     expect(hint.scale.x, 1);
+  });
+
+  testWidgets('в звене звучат не больше трёх одинаковых бонусов', (
+    tester,
+  ) async {
+    await tester.runAsync(loadArt);
+    final sounds = <String>[];
+    final bloc = GameBloc(rng: Random(5));
+    addTearDown(bloc.close);
+    final game = Match3Game(
+      bloc: bloc,
+      playSound: (file, _) => sounds.add(file),
+    );
+    await tester.pumpWidget(GameWidget(game: game));
+    await tester.pump();
+    await tester.pump();
+
+    game.announce(
+      CascadeStep(
+        removed: const [],
+        created: const {},
+        grid: bloc.state.grid,
+        chain: 1,
+        score: 0,
+        charge: 0,
+        shots: [
+          (cell: (row: 0, col: 0), bonus: Bonus.color, color: GemColor.red),
+          for (var row = 0; row < 5; row++)
+            (cell: (row: row, col: 1), bonus: Bonus.row, color: GemColor.blue),
+        ],
+      ),
+    );
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(sounds.where((file) => file == 'rocket.wav'), hasLength(3));
+    expect(sounds.where((file) => file == 'bomb.wav'), hasLength(1));
   });
 
   test('обычный ход не получает яркого отклика', () {

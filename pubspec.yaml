@@ -62,6 +62,13 @@ flutter:
 
   assets:
     - assets/audio/
+    - assets/images/
+  fonts:
+    - family: Unbounded
+      fonts:
+        - asset: assets/fonts/Unbounded-Regular.ttf
+        - asset: assets/fonts/Unbounded-Bold.ttf
+          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:

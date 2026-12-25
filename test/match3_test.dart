@@ -75,6 +75,13 @@ void main() {
       Random(1),
     ).swap((row: 5, col: 2), (row: 6, col: 2)).first;
     expect(step.removed, hasLength(2 * boardSize - 1));
+    expect(
+      step.shots.map((shot) => (shot.cell, shot.bonus)),
+      unorderedEquals([
+        ((row: 6, col: 0), Bonus.row),
+        ((row: 6, col: 5), Bonus.column),
+      ]),
+    );
   });
 
   /// Первое звено обмена двух заданных фишек в середине поля без ходов.
@@ -101,6 +108,11 @@ void main() {
     ]) {
       final step = swapPair(Gem(GemColor.purple, a), Gem(GemColor.red, b));
       expect(step.removed, hasLength(2 * boardSize - 1));
+      const cell = (row: 3, col: 4);
+      expect(step.shots.map((shot) => (shot.cell, shot.bonus)), [
+        (cell, Bonus.row),
+        (cell, Bonus.column),
+      ]);
     }
   });
 
@@ -120,6 +132,13 @@ void main() {
     );
     // Красные есть в каждой строке, поэтому исчезает всё поле.
     expect(step.removed, hasLength(boardSize * boardSize));
+    // Ракета вылетает из каждой красной фишки, бомба взрывается один раз.
+    final fired = step.shots.map((shot) => shot.bonus).toList();
+    expect(fired.where((bonus) => bonus == Bonus.color), hasLength(1));
+    expect(
+      fired.where((bonus) => bonus == Bonus.row),
+      hasLength(count(GemColor.red)),
+    );
   });
 
   test('две цветные бомбы очищают поле', () {
@@ -158,6 +177,7 @@ void main() {
           ? 0
           : step.removed.length;
       expect(step.charge, before.charge - chargeGoal + gained);
+      expect(step.blast != null, step.effect == ChargeEffect.blast);
       if (step.effect == ChargeEffect.bonuses) {
         expect(step.created, hasLength(3));
         expect(step.score, before.score);

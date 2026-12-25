@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flame/camera.dart';
 import 'package:flame/components.dart';
 import 'package:flame/effects.dart';
 import 'package:flame/events.dart';
@@ -8,24 +9,13 @@ import 'package:flame/particles.dart';
 import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/material.dart' hide Image;
 
+import 'art.dart';
+import 'bonus_effects.dart';
 import 'game_bloc.dart';
 import 'match3.dart';
 
-const _cell = 52.0;
+const _cell = cellSize;
 const _board = _cell * boardSize;
-
-/// Заглушка вместо графики: цвет и число углов.
-const _looks = {
-  GemColor.red: (color: Color(0xFFE05263), sides: 3, turn: 0.0),
-  GemColor.yellow: (color: Color(0xFFE8C547), sides: 4, turn: 0.0),
-  GemColor.green: (color: Color(0xFF58A978), sides: 24, turn: 0.0),
-  GemColor.blue: (color: Color(0xFF4C8FD6), sides: 4, turn: pi / 4),
-  GemColor.purple: (color: Color(0xFF9B5DE5), sides: 6, turn: 0.0),
-};
-
-TextPaint _text(double size, [Color color = Colors.white]) => TextPaint(
-  style: TextStyle(fontSize: size, color: color, fontWeight: FontWeight.w600),
-);
 
 Vector2 _center(num row, num col) =>
     Vector2((col + 0.5) * _cell, (row + 0.5) * _cell);
@@ -35,50 +25,86 @@ Vector2 _center(num row, num col) =>
 int intensity(CascadeStep step) =>
     step.chain == 0 ? 0 : min(5, step.chain - 1 + step.removed.length ~/ 7);
 
+/// Не обрезает сцену по краям: тени и затемнение уходят за пределы 400×700.
+class _OpenViewport extends FixedResolutionViewport {
+  _OpenViewport() : super(resolution: Vector2(400, 700));
+
+  @override
+  void clip(Canvas canvas) {}
+}
+
 /// Сцена: показывает состояние [GameBloc] и сообщает ему о действиях игрока.
 class Match3Game extends FlameGame {
   Match3Game({required this.bloc, this.playSound})
-    : super(
-        camera: CameraComponent.withFixedResolution(width: 400, height: 700),
-      );
+    : super(camera: CameraComponent(viewport: _OpenViewport()));
 
   final GameBloc bloc;
 
   /// Проигрывает файл из assets/audio. Без него игра беззвучна.
-  final void Function(String file)? playSound;
+  final void Function(String file, double volume)? playSound;
 
   late final board = BoardView(
     onSwipe: (from, to) => bloc.add(SwapRequested(from, to)),
   );
   final _message = TextComponent(
-    position: Vector2(200, 570),
+    position: Vector2(200, 612),
     anchor: Anchor.center,
-    textRenderer: _text(22, const Color(0xFFE8C547)),
+    textRenderer: inkText(13),
   );
 
   @override
-  Color backgroundColor() => const Color(0xFF1B1F2A);
+  Color backgroundColor() => Colors.transparent;
 
   @override
   Future<void> onLoad() async {
+    await loadArt();
     camera.viewfinder.anchor = Anchor.topLeft;
     await world.add(
       FlameBlocProvider<GameBloc, GameState>.value(
         value: bloc,
         children: [
+          Label('Очки', Vector2(24, 47), anchor: Anchor.centerLeft),
+          HudText(
+            position: Vector2(22, 84),
+            anchor: Anchor.centerLeft,
+            textRenderer: inkText(44, bold: true),
+            label: (state) => '${state.score}',
+          ),
+          Picture(
+            'progress_track',
+            position: Vector2(24, 124),
+            size: Vector2(236, 14),
+          ),
+          FillBar(
+            'progress_fill',
+            position: Vector2(27, 127),
+            size: Vector2(230, 8),
+            value: (state) => state.score / goalScore,
+          ),
+          Label('$goalScore', Vector2(260, 151), anchor: Anchor.centerRight),
+          Picture('moves', position: Vector2(242, 2), size: Vector2.all(176)),
+          HudText(
+            position: Vector2(330, 78),
+            anchor: Anchor.center,
+            textRenderer: inkText(36, bold: true),
+            label: (state) => '${state.movesLeft}',
+          ),
+          Label('Ходы', Vector2(330, 110)),
+          Picture(
+            'charge_track',
+            position: Vector2(46, 566),
+            size: Vector2(330, 18),
+          ),
+          FillBar(
+            'charge_fill',
+            position: Vector2(49, 569),
+            size: Vector2(324, 12),
+            value: (state) => state.charge / chargeGoal,
+          ),
+          Picture('bolt', position: Vector2(12, 552), size: Vector2.all(46)),
+          // Поверх шкал: ракеты вылетают за край поля.
           board,
-          HudText(
-            position: Vector2(200, 60),
-            textRenderer: _text(26),
-            label: (state) => 'Очки: ${state.score} / $goalScore',
-          ),
-          HudText(
-            position: Vector2(200, 95),
-            textRenderer: _text(18, const Color(0xFFAAB3C5)),
-            label: (state) => 'Ходов: ${state.movesLeft}',
-          ),
           _message,
-          ChargeBar(),
           SoundButton(),
           FlameBlocListener<GameBloc, GameState>(
             listenWhen: (previous, state) => previous.phase != state.phase,
@@ -111,7 +137,7 @@ class Match3Game extends FlameGame {
     await board.animateSwap(first, second, returns: steps.isEmpty);
     for (final step in steps) {
       bloc.add(StepShown(step));
-      _announce(step);
+      announce(step);
       await board.animateStep(step, gained: step.score - score);
       score = step.score;
     }
@@ -125,22 +151,40 @@ class Match3Game extends FlameGame {
       ..scale = Vector2.all(scale);
   }
 
-  void _announce(CascadeStep step) {
+  /// Надпись, множитель и звуки звена.
+  void announce(CascadeStep step) {
     final text = switch (step) {
       CascadeStep(effect: ChargeEffect.blast) => 'Заряд: взрыв!',
       CascadeStep(effect: ChargeEffect.color) => 'Заряд: один цвет!',
       CascadeStep(effect: ChargeEffect.bonuses) => 'Заряд: три бонуса!',
       CascadeStep(chain: 0) => 'Ходов нет, перемешиваем',
       CascadeStep(chain: 1) => '',
-      CascadeStep(:final chain, :final multiplier) when chain > multiplier =>
-        'Каскад $chain: очки ×$multiplier',
-      CascadeStep(:final multiplier) => 'Каскад ×$multiplier',
+      CascadeStep(:final chain) => 'Каскад $chain',
     };
     _say(text, scale: 1 + 0.12 * intensity(step));
+    if (step.multiplier > 1) world.add(MultiplierBadge(step.multiplier));
     if (step.effect != null) {
       _play('charge');
     } else if (step.chain > 0) {
       _play('chain_${min(step.chain, 6)}');
+    }
+    final bombs = step.shots.where((shot) => shot.bonus == Bonus.color).length;
+    _playShots('rocket', step.shots.length - bombs, volume: 0.8);
+    _playShots('bomb', bombs + (step.blast == null ? 0 : 1), volume: 1);
+  }
+
+  /// В одном звене может сработать десяток бонусов: звучат не больше трёх,
+  /// со сдвигом и каждый следующий тише.
+  void _playShots(String name, int count, {required double volume}) {
+    for (var i = 0; i < min(count, 3); i++) {
+      void play() => _play(name, volume: volume / (i + 1));
+      if (i == 0) {
+        play();
+      } else {
+        world.add(
+          TimerComponent(period: 0.07 * i, removeOnFinish: true, onTick: play),
+        );
+      }
     }
   }
 
@@ -151,8 +195,9 @@ class Match3Game extends FlameGame {
     );
   }
 
-  void _play(String name) {
-    if (!bloc.state.muted) playSound?.call('$name.wav');
+  /// Ноты тише бонусов: удар бомбы должен быть слышен поверх них.
+  void _play(String name, {double volume = 0.75}) {
+    if (!bloc.state.muted) playSound?.call('$name.wav', volume);
   }
 }
 
@@ -163,7 +208,8 @@ class HudText extends TextComponent
     required this.label,
     required super.position,
     required super.textRenderer,
-  }) : super(anchor: Anchor.center);
+    required super.anchor,
+  });
 
   final String Function(GameState state) label;
 
@@ -176,7 +222,7 @@ class HudText extends TextComponent
 
 class BoardView extends PositionComponent with DragCallbacks {
   BoardView({required this.onSwipe})
-    : super(position: Vector2(18, 140), size: Vector2.all(_board));
+    : super(position: Vector2(18, 176), size: Vector2.all(_board));
 
   final void Function(Cell from, Cell to) onSwipe;
   final _gems = <Gem, GemView>{};
@@ -188,7 +234,11 @@ class BoardView extends PositionComponent with DragCallbacks {
   final _dragDelta = Vector2.zero();
 
   @override
-  Future<void> onLoad() async => add(_clip);
+  Future<void> onLoad() => addAll([
+    // На картинке вокруг поля рамка и тень.
+    Picture('board', position: Vector2.all(-80), size: Vector2.all(524)),
+    _clip,
+  ]);
 
   void reset(List<List<Gem>> grid) {
     _clip.removeAll(_gems.values);
@@ -225,6 +275,17 @@ class BoardView extends PositionComponent with DragCallbacks {
     final removed = [for (final gem in step.removed) _gems.remove(gem)!];
     for (final MapEntry(key: gem, value: cell) in step.created.entries) {
       _spawn(gem, _center(cell.row, cell.col));
+    }
+    for (final (:cell, :bonus, :color) in step.shots) {
+      final center = _center(cell.row, cell.col);
+      addAll(
+        bonus == Bonus.color
+            ? [Explosion(center, radius: 2.6 * _cell)]
+            : lineShot(cell, bonus, color),
+      );
+    }
+    if (step.blast case final cell?) {
+      add(Explosion(_center(cell.row, cell.col), radius: 1.9 * _cell));
     }
     if (gained > 0) _celebrate(removed, gained, power);
     await _run([
@@ -275,8 +336,8 @@ class BoardView extends PositionComponent with DragCallbacks {
         // У края поля надпись не должна уходить за экран.
         position: Vector2(middle.x.clamp(50, _board - 50), middle.y),
         anchor: Anchor.center,
-        priority: 2,
-        textRenderer: _text(20 + 5.0 * power),
+        priority: 4,
+        textRenderer: outlinedText(18 + 4.0 * power),
         children: [
           MoveEffect.by(Vector2(0, -40), EffectController(duration: 0.7)),
           RemoveEffect(delay: 0.7),
@@ -285,7 +346,7 @@ class BoardView extends PositionComponent with DragCallbacks {
     );
     if (power == 0) return;
     for (final view in removed) {
-      final paint = Paint()..color = _looks[view.gem.color]!.color;
+      final ball = ballSprite(view.gem.color);
       add(
         ParticleSystemComponent(
           position: view.position.clone(),
@@ -298,10 +359,10 @@ class BoardView extends PositionComponent with DragCallbacks {
                   (Vector2.random() - Vector2.all(0.5)) * (160.0 + 60 * power),
               acceleration: Vector2(0, 300),
               child: ComputedParticle(
-                renderer: (canvas, particle) => canvas.drawCircle(
-                  Offset.zero,
-                  4 * (1 - particle.progress),
-                  paint,
+                renderer: (canvas, particle) => ball.render(
+                  canvas,
+                  size: Vector2.all(12 * (1 - particle.progress)),
+                  anchor: Anchor.center,
                 ),
               ),
             ),
@@ -354,109 +415,112 @@ class BoardView extends PositionComponent with DragCallbacks {
       cell.row < boardSize &&
       cell.col >= 0 &&
       cell.col < boardSize;
-
-  @override
-  void render(Canvas canvas) {
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(size.toRect(), const Radius.circular(8)),
-      Paint()..color = const Color(0xFF2A3040),
-    );
-  }
 }
 
-class GemView extends PositionComponent {
+class GemView extends SpriteComponent {
   GemView(this.gem, Vector2 position)
     : super(
+        sprite: gemSprite(gem.color, gem.bonus),
         position: position,
-        size: Vector2.all(_cell),
+        size: Vector2.all(gemTile),
         anchor: Anchor.center,
+        paint: smoothPaint(),
       );
 
   final Gem gem;
-  late final _paint = Paint()..color = _looks[gem.color]!.color;
-  late final _shape = _polygon();
-  static final _stripe = Paint()
-    ..color = Colors.white
-    ..strokeWidth = 5
-    ..strokeCap = StrokeCap.round;
-  static final _ring = Paint()
-    ..color = Colors.white
-    ..strokeWidth = 5
-    ..style = PaintingStyle.stroke;
-
-  Path _polygon() {
-    final look = _looks[gem.color]!;
-    return Path()..addPolygon([
-      for (var i = 0; i < look.sides; i++)
-        Offset(_cell / 2, _cell / 2) +
-            Offset.fromDirection(
-              2 * pi * i / look.sides - pi / 2 + look.turn,
-              _cell * 0.42,
-            ),
-    ], true);
-  }
+  double _time = 0;
 
   @override
+  void update(double dt) => _time += dt;
+
+  /// Ракеты покачиваются в ту сторону, куда полетят.
+  @override
   void render(Canvas canvas) {
-    canvas.drawPath(_shape, _paint);
-    const middle = _cell / 2, start = _cell * 0.3, end = _cell * 0.7;
+    final shift = 2 * sin(_time * 3);
     switch (gem.bonus) {
       case Bonus.row:
-        canvas.drawLine(
-          const Offset(start, middle),
-          const Offset(end, middle),
-          _stripe,
-        );
+        canvas.translate(shift, 0);
       case Bonus.column:
-        canvas.drawLine(
-          const Offset(middle, start),
-          const Offset(middle, end),
-          _stripe,
-        );
-      case Bonus.color:
-        canvas.drawCircle(const Offset(middle, middle), _cell * 0.16, _ring);
-      case null:
+        canvas.translate(0, shift);
+      case Bonus.color || null:
     }
+    super.render(canvas);
   }
 }
 
-/// Шкала под полем: полная запускает случайный эффект.
-class ChargeBar extends PositionComponent
+/// Полоса, которая плавно догоняет состояние партии.
+class FillBar extends PositionComponent
     with FlameBlocReader<GameBloc, GameState> {
-  ChargeBar() : super(position: Vector2(18, 520), size: Vector2(_board, 14));
+  FillBar(
+    String name, {
+    required super.position,
+    required super.size,
+    required this.value,
+  }) : _sprite = artSprite(name);
+
+  final double Function(GameState state) value;
+  final Sprite _sprite;
+  double _shown = 0;
+
+  @override
+  void update(double dt) {
+    final target = min(1.0, value(bloc.state));
+    _shown += (target - _shown) * min(1, dt * 10);
+  }
 
   @override
   void render(Canvas canvas) {
-    const radius = Radius.circular(7);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(size.toRect(), radius),
-      Paint()..color = const Color(0xFF2A3040),
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 0, width * _shown, height),
+        Radius.circular(height / 2),
+      ),
     );
-    final filled = width * min(1, bloc.state.charge / chargeGoal);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, filled, height), radius),
-      Paint()..color = const Color(0xFFE8C547),
-    );
+    _sprite.render(canvas, size: size);
   }
 }
 
 class SoundButton extends PositionComponent
     with TapCallbacks, FlameBlocReader<GameBloc, GameState> {
-  SoundButton() : super(position: Vector2(250, 640), size: Vector2(132, 44));
+  SoundButton() : super(position: Vector2(334, 642), size: Vector2.all(48));
+
+  final _on = artSprite('sound_on'), _off = artSprite('sound_off');
 
   @override
   void onTapDown(TapDownEvent event) => bloc.add(const SoundToggled());
 
   @override
-  void render(Canvas canvas) => _text(16, const Color(0xFFAAB3C5)).render(
+  void render(Canvas canvas) => (bloc.state.muted ? _off : _on).render(
     canvas,
-    bloc.state.muted ? 'Звук: выкл' : 'Звук: вкл',
-    Vector2(width, height / 2),
-    anchor: Anchor.centerRight,
+    // Поля картинки заняты тенью.
+    position: Vector2.all(-16),
+    size: Vector2.all(80),
+    overridePaint: smoothPaint(),
   );
 }
 
-class EndPanel extends PositionComponent with TapCallbacks {
+/// Множитель звена, появляется под полем.
+class MultiplierBadge extends Picture {
+  MultiplierBadge(int multiplier)
+    : super(
+        'chain_x$multiplier',
+        position: Vector2(200, 658),
+        size: Vector2(150, 90),
+        anchor: Anchor.center,
+      ) {
+    scale = Vector2.zero();
+    addAll([
+      popIn(),
+      ScaleEffect.to(
+        Vector2.zero(),
+        EffectController(duration: 0.15, startDelay: 0.75),
+      ),
+      RemoveEffect(delay: 0.9),
+    ]);
+  }
+}
+
+class EndPanel extends PositionComponent {
   EndPanel(this.state, {required this.onRestart})
     : super(size: Vector2(400, 700), priority: 10);
 
@@ -464,33 +528,83 @@ class EndPanel extends PositionComponent with TapCallbacks {
   final VoidCallback onRestart;
 
   @override
-  void onTapDown(TapDownEvent event) {
-    removeFromParent();
-    onRestart();
-  }
-
-  @override
-  void render(Canvas canvas) {
+  Future<void> onLoad() {
     final GameState(:phase, :score, :best, :isRecord) = state;
     final won = phase == GamePhase.won;
-    canvas.drawRect(size.toRect(), Paint()..color = const Color(0xD91B1F2A));
-    void line(String text, double y, double size, [Color? color]) => _text(
-      size,
-      color ?? Colors.white,
-    ).render(canvas, text, Vector2(200, y), anchor: Anchor.center);
-    // Счёт кратен pointsPerGem, поэтому слово всегда «очков».
-    line(won ? 'Победа!' : 'Ходы закончились', 270, 36);
-    line(
-      won ? 'Набрано $score очков' : 'Не хватило ${goalScore - score} очков',
-      320,
-      24,
-    );
-    line(
-      isRecord ? 'Новый рекорд: $best' : 'Лучший результат: $best',
-      356,
-      18,
-      const Color(0xFFAAB3C5),
-    );
-    line('Нажмите, чтобы сыграть ещё', 410, 20, const Color(0xFFE8C547));
+    return addAll([
+      RectangleComponent(
+        // С запасом на широкие и высокие экраны.
+        position: Vector2.all(-3000),
+        size: Vector2.all(7000),
+        paint: Paint()..color = const Color(0x594A2F9A),
+      ),
+      Picture('window', position: Vector2(-52, 98), size: Vector2(504, 514)),
+      for (final (i, (x, y, size)) in const [
+        (98.0, 266.0, 80.0),
+        (200.0, 240.0, 112.0),
+        (302.0, 266.0, 80.0),
+      ].indexed)
+        Picture(
+            won ? 'star_full' : 'star_empty',
+            position: Vector2(x, y),
+            size: Vector2.all(size),
+            anchor: Anchor.center,
+          )
+          ..scale = Vector2.zero()
+          ..add(popIn(delay: 0.12 * i)),
+      Label(
+        won ? 'Победа!' : 'Ходы закончились',
+        Vector2(200, 342),
+        fontSize: won ? 26 : 19,
+        bold: true,
+      ),
+      // Счёт кратен pointsPerGem, поэтому слово всегда «очков».
+      Label(
+        won ? 'Набрано $score очков' : 'Не хватило ${goalScore - score} очков',
+        Vector2(200, 380),
+        fontSize: 15,
+      ),
+      Label(
+        isRecord ? 'Новый рекорд: $best' : 'Лучший результат: $best',
+        Vector2(200, 408),
+      ),
+      RestartButton(() {
+        removeFromParent();
+        onRestart();
+      }),
+    ]);
   }
+}
+
+class RestartButton extends PositionComponent with TapCallbacks {
+  RestartButton(this.onPressed)
+    : super(position: Vector2(90, 444), size: Vector2(220, 60));
+
+  final VoidCallback onPressed;
+  final _normal = artSprite('button_normal');
+  final _pressed = artSprite('button_pressed');
+  bool _down = false;
+
+  @override
+  Future<void> onLoad() async => add(
+    Label('Ещё раз', size / 2, fontSize: 16, color: Colors.white, bold: true),
+  );
+
+  @override
+  void onTapDown(TapDownEvent event) => _down = true;
+
+  @override
+  void onTapCancel(TapCancelEvent event) => _down = false;
+
+  @override
+  void onTapUp(TapUpEvent event) => onPressed();
+
+  @override
+  void render(Canvas canvas) => (_down ? _pressed : _normal).render(
+    canvas,
+    // Поля картинки заняты тенью.
+    position: Vector2.all(-28),
+    size: Vector2(276, 116),
+    overridePaint: smoothPaint(),
+  );
 }
