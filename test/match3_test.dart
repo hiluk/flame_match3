@@ -77,6 +77,121 @@ void main() {
     expect(step.removed, hasLength(2 * boardSize - 1));
   });
 
+  /// Первое звено обмена двух заданных фишек в середине поля без ходов.
+  CascadeStep swapPair(Gem a, Gem b) {
+    final grid = stuckGrid();
+    grid[3][3] = a;
+    grid[3][4] = b;
+    return Match3.from(
+      grid,
+      Random(1),
+    ).swap((row: 3, col: 3), (row: 3, col: 4)).first;
+  }
+
+  int count(GemColor color) => [
+    for (final row in stuckGrid()) ...row,
+  ].where((gem) => gem.color == color).length;
+
+  // В клетках (3, 3) и (3, 4) по раскладке стоят purple и red.
+  test('два линейных бонуса очищают крест', () {
+    for (final (a, b) in [
+      (Bonus.row, Bonus.row),
+      (Bonus.column, Bonus.column),
+      (Bonus.row, Bonus.column),
+    ]) {
+      final step = swapPair(Gem(GemColor.purple, a), Gem(GemColor.red, b));
+      expect(step.removed, hasLength(2 * boardSize - 1));
+    }
+  });
+
+  test('цветная бомба убирает цвет соседа', () {
+    final step = swapPair(Gem(GemColor.purple, Bonus.color), Gem(GemColor.red));
+    expect(step.removed, hasLength(count(GemColor.red) + 1));
+    expect(
+      step.removed.where((gem) => gem.bonus == null).map((gem) => gem.color),
+      everyElement(GemColor.red),
+    );
+  });
+
+  test('цветная бомба с линией повторяет линию в каждой фишке цвета', () {
+    final step = swapPair(
+      Gem(GemColor.purple, Bonus.color),
+      Gem(GemColor.red, Bonus.row),
+    );
+    // Красные есть в каждой строке, поэтому исчезает всё поле.
+    expect(step.removed, hasLength(boardSize * boardSize));
+  });
+
+  test('две цветные бомбы очищают поле', () {
+    final step = swapPair(
+      Gem(GemColor.purple, Bonus.color),
+      Gem(GemColor.red, Bonus.color),
+    );
+    expect(step.removed, hasLength(boardSize * boardSize));
+  });
+
+  test('пять в ряд дают цветную бомбу', () {
+    final grid = stuckGrid();
+    for (final col in [0, 1, 3, 4]) {
+      grid[6][col] = Gem(GemColor.red);
+    }
+    grid[5][2] = Gem(GemColor.red);
+    grid[6][2] = Gem(GemColor.blue);
+    grid[6][5] = Gem(GemColor.yellow);
+    final step = Match3.from(
+      grid,
+      Random(1),
+    ).swap((row: 5, col: 2), (row: 6, col: 2)).first;
+    expect(step.created.keys.single.bonus, Bonus.color);
+  });
+
+  test('полная шкала запускает каждый из эффектов и тратит заряд', () {
+    final seen = <ChargeEffect>{};
+    for (var seed = 0; seed < 50; seed++) {
+      final game = Match3(Random(seed))..charge = chargeGoal - 1;
+      final (a, b) = validMoves(game.grid).first;
+      final steps = game.swap(a, b);
+      final index = steps.indexWhere((step) => step.effect != null);
+      final step = steps[index], before = steps[index - 1];
+      seen.add(step.effect!);
+      final gained = step.effect == ChargeEffect.bonuses
+          ? 0
+          : step.removed.length;
+      expect(step.charge, before.charge - chargeGoal + gained);
+      if (step.effect == ChargeEffect.bonuses) {
+        expect(step.created, hasLength(3));
+        expect(step.score, before.score);
+      } else {
+        expect(step.score, greaterThan(before.score));
+      }
+      expect(game.charge, lessThan(chargeGoal));
+    }
+    expect(seen, ChargeEffect.values.toSet());
+  });
+
+  test('найдены ровно те ходы, что дают ряд', () {
+    for (var seed = 0; seed < 50; seed++) {
+      final grid = Match3(Random(seed)).grid;
+      final expected = <Move>[];
+      for (var row = 0; row < boardSize; row++) {
+        for (var col = 0; col < boardSize; col++) {
+          for (final (r, c) in [(row, col + 1), (row + 1, col)]) {
+            if (r == boardSize || c == boardSize) continue;
+            final copy = [
+              for (final line in grid) [...line],
+            ];
+            copy[row][col] = grid[r][c];
+            copy[r][c] = grid[row][col];
+            if (findRuns(copy).isNotEmpty) {
+              expected.add(((row: row, col: col), (row: r, col: c)));
+            }
+          }
+        }
+      }
+      expect(validMoves(grid), expected);
+    }
+  });
+
   test('поле без ходов перемешивается теми же фишками', () {
     final grid = stuckGrid();
     expect(validMoves(grid), isEmpty);
