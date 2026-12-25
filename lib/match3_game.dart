@@ -4,8 +4,11 @@ import 'package:flame/components.dart';
 import 'package:flame/effects.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
+import 'package:flame/particles.dart';
+import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/material.dart' hide Image;
 
+import 'game_bloc.dart';
 import 'match3.dart';
 
 const _cell = 52.0;
@@ -27,25 +30,25 @@ TextPaint _text(double size, [Color color = Colors.white]) => TextPaint(
 Vector2 _center(num row, num col) =>
     Vector2((col + 0.5) * _cell, (row + 0.5) * _cell);
 
+/// Сила отклика от 0 до 5. Обычный ход её не получает: яркие эффекты
+/// заметны, пока они редкие.
+int intensity(CascadeStep step) =>
+    step.chain == 0 ? 0 : min(5, step.chain - 1 + step.removed.length ~/ 7);
+
+/// Сцена: показывает состояние [GameBloc] и сообщает ему о действиях игрока.
 class Match3Game extends FlameGame {
-  Match3Game({Random? rng})
-    : _rng = rng ?? Random(),
-      super(
+  Match3Game({required this.bloc, this.playSound})
+    : super(
         camera: CameraComponent.withFixedResolution(width: 400, height: 700),
       );
 
-  final Random _rng;
-  late Match3 model = Match3(_rng);
-  late final board = BoardView(onSwipe: _onSwipe);
-  final _score = TextComponent(
-    position: Vector2(200, 60),
-    anchor: Anchor.center,
-    textRenderer: _text(26),
-  );
-  final _moves = TextComponent(
-    position: Vector2(200, 95),
-    anchor: Anchor.center,
-    textRenderer: _text(18, const Color(0xFFAAB3C5)),
+  final GameBloc bloc;
+
+  /// Проигрывает файл из assets/audio. Без него игра беззвучна.
+  final void Function(String file)? playSound;
+
+  late final board = BoardView(
+    onSwipe: (from, to) => bloc.add(SwapRequested(from, to)),
   );
   final _message = TextComponent(
     position: Vector2(200, 570),
@@ -53,52 +56,115 @@ class Match3Game extends FlameGame {
     textRenderer: _text(22, const Color(0xFFE8C547)),
   );
 
-  /// Пока каскад проигрывается, ввод закрыт.
-  bool isAnimating = false;
-
   @override
   Color backgroundColor() => const Color(0xFF1B1F2A);
 
   @override
   Future<void> onLoad() async {
     camera.viewfinder.anchor = Anchor.topLeft;
-    await world.addAll([board, _score, _moves, _message]);
-    _start();
+    await world.add(
+      FlameBlocProvider<GameBloc, GameState>.value(
+        value: bloc,
+        children: [
+          board,
+          HudText(
+            position: Vector2(200, 60),
+            textRenderer: _text(26),
+            label: (state) => 'Очки: ${state.score} / $goalScore',
+          ),
+          HudText(
+            position: Vector2(200, 95),
+            textRenderer: _text(18, const Color(0xFFAAB3C5)),
+            label: (state) => 'Ходов: ${state.movesLeft}',
+          ),
+          _message,
+          ChargeBar(),
+          SoundButton(),
+          FlameBlocListener<GameBloc, GameState>(
+            listenWhen: (previous, state) => previous.phase != state.phase,
+            onNewState: (state) => switch (state.phase) {
+              GamePhase.resolving => _playTurn(state.turn!),
+              GamePhase.won || GamePhase.lost => _finish(state),
+              GamePhase.playing => null,
+            },
+          ),
+          FlameBlocListener<GameBloc, GameState>(
+            listenWhen: (previous, state) =>
+                previous.phase.isOver && !state.phase.isOver,
+            onInitialState: _start,
+            onNewState: _start,
+          ),
+        ],
+      ),
+    );
   }
 
-  void _start() {
-    model = Match3(_rng);
-    board.reset(model.grid);
-    _score.text = 'Очки: 0 / $goalScore';
-    _moves.text = 'Ходов: ${model.movesLeft}';
+  void _start(GameState state) {
+    board.reset(state.grid);
     _message.text = 'Меняйте соседние фишки свайпом';
   }
 
-  Future<void> _onSwipe(Cell from, Cell to) async {
-    if (isAnimating || model.status != GameStatus.playing) return;
-    isAnimating = true;
-    final first = model.grid[from.row][from.col];
-    final second = model.grid[to.row][to.col];
-    final steps = model.swap(from, to);
+  Future<void> _playTurn(Turn turn) async {
+    final (:first, :second, :steps) = turn;
+    var score = bloc.state.score;
     _message.text = '';
     await board.animateSwap(first, second, returns: steps.isEmpty);
-    _moves.text = 'Ходов: ${model.movesLeft}';
     for (final step in steps) {
-      _score.text = 'Очки: ${step.score} / $goalScore';
-      _message.text = switch (step.chain) {
-        0 => 'Ходов нет, перемешиваем',
-        1 => '',
-        final chain => 'Каскад ×$chain',
-      };
-      await board.animateStep(step);
+      bloc.add(StepShown(step));
+      _announce(step);
+      await board.animateStep(step, gained: step.score - score);
+      score = step.score;
     }
-    isAnimating = false;
-    if (model.status != GameStatus.playing) {
-      world.add(
-        EndPanel(won: model.status == GameStatus.won, onRestart: _start),
-      );
+    bloc.add(const TurnShown());
+  }
+
+  void _announce(CascadeStep step) {
+    _message.text = switch (step) {
+      CascadeStep(effect: ChargeEffect.blast) => 'Заряд: взрыв!',
+      CascadeStep(effect: ChargeEffect.color) => 'Заряд: один цвет!',
+      CascadeStep(effect: ChargeEffect.bonuses) => 'Заряд: три бонуса!',
+      CascadeStep(chain: 0) => 'Ходов нет, перемешиваем',
+      CascadeStep(chain: 1) => '',
+      CascadeStep(:final chain, :final multiplier) when chain > multiplier =>
+        'Каскад $chain: очки ×$multiplier',
+      CascadeStep(:final multiplier) => 'Каскад ×$multiplier',
+    };
+    _message.scale = Vector2.all(1 + 0.12 * intensity(step));
+    if (step.effect != null) {
+      _play('charge');
+    } else if (step.chain > 0) {
+      _play('chain_${min(step.chain, 6)}');
     }
   }
+
+  void _finish(GameState state) {
+    _play(state.phase == GamePhase.won ? 'win' : 'lose');
+    world.add(
+      EndPanel(state, onRestart: () => bloc.add(const RestartRequested())),
+    );
+  }
+
+  void _play(String name) {
+    if (!bloc.state.muted) playSound?.call('$name.wav');
+  }
+}
+
+/// Надпись, которая следит за состоянием партии.
+class HudText extends TextComponent
+    with FlameBlocListenable<GameBloc, GameState> {
+  HudText({
+    required this.label,
+    required super.position,
+    required super.textRenderer,
+  }) : super(anchor: Anchor.center);
+
+  final String Function(GameState state) label;
+
+  @override
+  void onInitialState(GameState state) => text = label(state);
+
+  @override
+  void onNewState(GameState state) => text = label(state);
 }
 
 class BoardView extends PositionComponent with DragCallbacks {
@@ -147,16 +213,22 @@ class BoardView extends PositionComponent with DragCallbacks {
     ]);
   }
 
-  Future<void> animateStep(CascadeStep step) async {
+  Future<void> animateStep(CascadeStep step, {int gained = 0}) async {
+    final power = intensity(step);
     final removed = [for (final gem in step.removed) _gems.remove(gem)!];
     for (final MapEntry(key: gem, value: cell) in step.created.entries) {
       _spawn(gem, _center(cell.row, cell.col));
     }
+    if (gained > 0) _celebrate(removed, gained, power);
     await _run([
       for (final view in removed)
         (
           view,
-          ScaleEffect.to(Vector2.zero(), EffectController(duration: 0.18)),
+          ScaleEffect.to(
+            Vector2.zero(),
+            // Перед сильным ударом поле на миг замирает.
+            EffectController(duration: 0.18, startDelay: power >= 2 ? 0.08 : 0),
+          ),
         ),
     ]);
     _clip.removeAll(removed);
@@ -183,6 +255,61 @@ class BoardView extends PositionComponent with DragCallbacks {
       }
     }
     await _run(moves);
+  }
+
+  /// Очки над убранными фишками, а в каскаде ещё осколки и тряска.
+  void _celebrate(List<GemView> removed, int gained, int power) {
+    final middle =
+        removed.fold(Vector2.zero(), (sum, view) => sum + view.position) /
+        removed.length.toDouble();
+    add(
+      TextComponent(
+        text: '+$gained',
+        // У края поля надпись не должна уходить за экран.
+        position: Vector2(middle.x.clamp(50, _board - 50), middle.y),
+        anchor: Anchor.center,
+        priority: 2,
+        textRenderer: _text(20 + 5.0 * power),
+        children: [
+          MoveEffect.by(Vector2(0, -40), EffectController(duration: 0.7)),
+          RemoveEffect(delay: 0.7),
+        ],
+      ),
+    );
+    if (power == 0) return;
+    for (final view in removed) {
+      final paint = Paint()..color = _looks[view.gem.color]!.color;
+      add(
+        ParticleSystemComponent(
+          position: view.position.clone(),
+          priority: 1,
+          particle: Particle.generate(
+            count: 2 + power,
+            lifespan: 0.5,
+            generator: (_) => AcceleratedParticle(
+              speed:
+                  (Vector2.random() - Vector2.all(0.5)) * (160.0 + 60 * power),
+              acceleration: Vector2(0, 300),
+              child: ComputedParticle(
+                renderer: (canvas, particle) => canvas.drawCircle(
+                  Offset.zero,
+                  4 * (1 - particle.progress),
+                  paint,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (power < 2) return;
+    // Зигзаг заканчивается в исходной точке, поле не сдвигается.
+    add(
+      MoveEffect.by(
+        Vector2(1.5 * power, 0),
+        RepeatedEffectController(ZigzagEffectController(period: 0.08), 3),
+      ),
+    );
   }
 
   Future<void> _run(List<(GemView, Effect)> animations) => Future.wait([
@@ -245,6 +372,10 @@ class GemView extends PositionComponent {
     ..color = Colors.white
     ..strokeWidth = 5
     ..strokeCap = StrokeCap.round;
+  static final _ring = Paint()
+    ..color = Colors.white
+    ..strokeWidth = 5
+    ..style = PaintingStyle.stroke;
 
   Path _polygon() {
     final look = _looks[gem.color]!;
@@ -275,16 +406,54 @@ class GemView extends PositionComponent {
           const Offset(middle, end),
           _stripe,
         );
+      case Bonus.color:
+        canvas.drawCircle(const Offset(middle, middle), _cell * 0.16, _ring);
       case null:
     }
   }
 }
 
+/// Шкала под полем: полная запускает случайный эффект.
+class ChargeBar extends PositionComponent
+    with FlameBlocReader<GameBloc, GameState> {
+  ChargeBar() : super(position: Vector2(18, 520), size: Vector2(_board, 14));
+
+  @override
+  void render(Canvas canvas) {
+    const radius = Radius.circular(7);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(size.toRect(), radius),
+      Paint()..color = const Color(0xFF2A3040),
+    );
+    final filled = width * min(1, bloc.state.charge / chargeGoal);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, filled, height), radius),
+      Paint()..color = const Color(0xFFE8C547),
+    );
+  }
+}
+
+class SoundButton extends PositionComponent
+    with TapCallbacks, FlameBlocReader<GameBloc, GameState> {
+  SoundButton() : super(position: Vector2(250, 640), size: Vector2(132, 44));
+
+  @override
+  void onTapDown(TapDownEvent event) => bloc.add(const SoundToggled());
+
+  @override
+  void render(Canvas canvas) => _text(16, const Color(0xFFAAB3C5)).render(
+    canvas,
+    bloc.state.muted ? 'Звук: выкл' : 'Звук: вкл',
+    Vector2(width, height / 2),
+    anchor: Anchor.centerRight,
+  );
+}
+
 class EndPanel extends PositionComponent with TapCallbacks {
-  EndPanel({required this.won, required this.onRestart})
+  EndPanel(this.state, {required this.onRestart})
     : super(size: Vector2(400, 700), priority: 10);
 
-  final bool won;
+  final GameState state;
   final VoidCallback onRestart;
 
   @override
@@ -295,18 +464,26 @@ class EndPanel extends PositionComponent with TapCallbacks {
 
   @override
   void render(Canvas canvas) {
+    final GameState(:phase, :score, :best, :isRecord) = state;
+    final won = phase == GamePhase.won;
     canvas.drawRect(size.toRect(), Paint()..color = const Color(0xD91B1F2A));
-    _text(36).render(
-      canvas,
-      won ? 'Победа!' : 'Ходы закончились',
-      Vector2(200, 310),
-      anchor: Anchor.center,
+    void line(String text, double y, double size, [Color? color]) => _text(
+      size,
+      color ?? Colors.white,
+    ).render(canvas, text, Vector2(200, y), anchor: Anchor.center);
+    // Счёт кратен pointsPerGem, поэтому слово всегда «очков».
+    line(won ? 'Победа!' : 'Ходы закончились', 270, 36);
+    line(
+      won ? 'Набрано $score очков' : 'Не хватило ${goalScore - score} очков',
+      320,
+      24,
     );
-    _text(20, const Color(0xFFE8C547)).render(
-      canvas,
-      'Нажмите, чтобы сыграть ещё',
-      Vector2(200, 360),
-      anchor: Anchor.center,
+    line(
+      isRecord ? 'Новый рекорд: $best' : 'Лучший результат: $best',
+      356,
+      18,
+      const Color(0xFFAAB3C5),
     );
+    line('Нажмите, чтобы сыграть ещё', 410, 20, const Color(0xFFE8C547));
   }
 }

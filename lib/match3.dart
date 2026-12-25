@@ -2,13 +2,25 @@ import 'dart:math';
 
 const boardSize = 7;
 const movesPerGame = 20;
-const goalScore = 2500;
+const goalScore = 4000;
 const pointsPerGem = 10;
+
+/// Потолок множителя каскада: без него одна длинная цепочка выигрывает партию.
+const maxMultiplier = 3;
+
+/// Сколько убранных фишек заполняют шкалу. Партия начинается не с нуля:
+/// начатую шкалу охотнее доводят до конца.
+const chargeGoal = 60;
+const startCharge = 15;
 
 enum GemColor { red, yellow, green, blue, purple }
 
-/// Какую линию фишка очищает, когда исчезает.
-enum Bonus { row, column }
+/// Что фишка очищает, когда исчезает: строку, столбец или весь свой цвет.
+enum Bonus { row, column, color }
+
+/// Случайный эффект полной шкалы: взрыв 3×3, один цвет целиком
+/// или превращение трёх фишек в бонусные.
+enum ChargeEffect { blast, color, bonuses }
 
 enum GameStatus { playing, won, lost }
 
@@ -31,6 +43,8 @@ class CascadeStep {
     required this.grid,
     required this.chain,
     required this.score,
+    required this.charge,
+    this.effect,
   });
 
   final List<Gem> removed;
@@ -39,11 +53,20 @@ class CascadeStep {
   final Map<Gem, Cell> created;
   final List<List<Gem>> grid;
 
-  /// Номер звена, он же множитель очков. Ноль у перемешивания.
+  /// Номер звена. Ноль, если фишки не убирались.
   final int chain;
+
+  /// Во сколько раз звено умножило очки.
+  int get multiplier => min(chain, maxMultiplier);
 
   /// Общий счёт после этого звена.
   final int score;
+
+  /// Заряд шкалы после этого звена, может превышать [chargeGoal].
+  final int charge;
+
+  /// Эффект шкалы, вызвавший это звено.
+  final ChargeEffect? effect;
 }
 
 class Match3 {
@@ -60,6 +83,7 @@ class Match3 {
 
   int score = 0;
   int movesLeft = movesPerGame;
+  int charge = startCharge;
 
   List<List<Gem>> get grid => [
     for (final row in _grid) [...row],
@@ -75,16 +99,40 @@ class Match3 {
     final distance = (a.row - b.row).abs() + (a.col - b.col).abs();
     if (status != GameStatus.playing || distance != 1) return const [];
     _exchange(_grid, a, b);
-    var runs = findRuns(_grid);
-    if (runs.isEmpty) {
+    final combo = _combo(a, b);
+    if (combo.isEmpty && findRuns(_grid).isEmpty) {
       _exchange(_grid, a, b);
       return const [];
     }
     movesLeft--;
-    final steps = <CascadeStep>[];
-    while (runs.isNotEmpty) {
-      steps.add(_clear(runs, chain: steps.length + 1, swapped: {a, b}));
-      runs = findRuns(_grid);
+    final steps = [
+      _clear(
+        findRuns(_grid),
+        chain: 1,
+        swapped: {a, b},
+        extra: combo,
+        spent: combo.isEmpty ? const {} : {a, b},
+      ),
+    ];
+    var chain = 1;
+    // Не больше одного эффекта за ход: лишний заряд ждёт следующего хода,
+    // иначе эффекты подпитывают сами себя.
+    var discharged = false;
+    while (true) {
+      final runs = findRuns(_grid);
+      if (runs.isNotEmpty) {
+        steps.add(_clear(runs, chain: ++chain));
+      } else if (charge >= chargeGoal && !discharged) {
+        discharged = true;
+        charge -= chargeGoal;
+        final effect =
+            ChargeEffect.values[_rng.nextInt(ChargeEffect.values.length)];
+        final step = _discharge(effect, chain: chain + 1);
+        chain = max(chain, step.chain);
+        steps.add(step);
+      } else {
+        break;
+      }
     }
     if (shuffleIfStuck() case final shuffle?) steps.add(shuffle);
     return steps;
@@ -114,45 +162,128 @@ class Match3 {
       grid: grid,
       chain: 0,
       score: score,
+      charge: charge,
     );
   }
 
+  /// Клетки, которые очищает обмен бонусных фишек, уже стоящих на новых местах.
+  /// Пусто, если комбинации нет.
+  Set<Cell> _combo(Cell a, Cell b) {
+    final first = _at(a), second = _at(b);
+    if (!isCombo(first, second)) return const {};
+    final colorBombs = [first, second].where((gem) => gem.bonus == Bonus.color);
+    if (colorBombs.length == 2) return {for (final cell in _cells) cell};
+    if (colorBombs.isEmpty) return {..._row(b.row), ..._column(b.col)};
+    // Бомба убирает цвет соседа, а его линия повторяется в каждой такой фишке.
+    final other = first.bonus == Bonus.color ? second : first;
+    return {
+      a,
+      b,
+      for (final cell in _ofColor(other.color)) ...[
+        cell,
+        if (other.bonus == Bonus.row) ..._row(cell.row),
+        if (other.bonus == Bonus.column) ..._column(cell.col),
+      ],
+    };
+  }
+
+  CascadeStep _discharge(ChargeEffect effect, {required int chain}) {
+    switch (effect) {
+      case ChargeEffect.blast:
+        final row = 1 + _rng.nextInt(boardSize - 2);
+        final col = 1 + _rng.nextInt(boardSize - 2);
+        return _clear(
+          const [],
+          chain: chain,
+          effect: effect,
+          extra: {
+            for (var i = -1; i <= 1; i++)
+              for (var j = -1; j <= 1; j++) (row: row + i, col: col + j),
+          },
+        );
+      case ChargeEffect.color:
+        final target = _cells.elementAt(_rng.nextInt(boardSize * boardSize));
+        return _clear(
+          const [],
+          chain: chain,
+          effect: effect,
+          extra: _ofColor(_at(target).color).toSet(),
+        );
+      case ChargeEffect.bonuses:
+        final plain = [
+          for (final cell in _cells)
+            if (_at(cell).bonus == null) cell,
+        ]..shuffle(_rng);
+        final removed = <Gem>[];
+        final created = <Gem, Cell>{};
+        for (final cell in plain.take(3)) {
+          final old = _at(cell);
+          final gem = Gem(
+            old.color,
+            _rng.nextBool() ? Bonus.row : Bonus.column,
+          );
+          removed.add(old);
+          created[gem] = cell;
+          _grid[cell.row][cell.col] = gem;
+        }
+        return CascadeStep(
+          removed: removed,
+          created: created,
+          grid: grid,
+          chain: 0,
+          score: score,
+          charge: charge,
+          effect: effect,
+        );
+    }
+  }
+
+  /// Убирает ряды [runs] и клетки [extra]. Бонусы в клетках [spent] уже
+  /// сработали в комбинации и второй раз не запускаются.
   CascadeStep _clear(
     List<List<Cell>> runs, {
     required int chain,
-    required Set<Cell> swapped,
+    Set<Cell> swapped = const {},
+    Set<Cell> extra = const {},
+    Set<Cell> spent = const {},
+    ChargeEffect? effect,
   }) {
     final created = <Gem, Cell>{};
     for (final run in runs.where((run) => run.length >= 4)) {
       final cell = run.firstWhere(
-        (cell) => chain == 1 && swapped.contains(cell),
+        swapped.contains,
         orElse: () => run[run.length ~/ 2],
       );
-      final bonus = run.first.row == run.last.row ? Bonus.row : Bonus.column;
+      // Два ряда могут пересечься в этой клетке, а фишка в ней одна.
+      if (created.containsValue(cell)) continue;
+      final bonus = run.length >= 5
+          ? Bonus.color
+          : run.first.row == run.last.row
+          ? Bonus.row
+          : Bonus.column;
       created[Gem(_at(cell).color, bonus)] = cell;
     }
 
     // Бонус может задеть другой бонус, поэтому обходим очередью.
     final cleared = <Cell>{};
-    final queue = [for (final run in runs) ...run];
+    final queue = [for (final run in runs) ...run, ...extra];
     while (queue.isNotEmpty) {
       final cell = queue.removeLast();
-      if (!cleared.add(cell)) continue;
+      if (!cleared.add(cell) || spent.contains(cell)) continue;
       switch (_at(cell).bonus) {
         case Bonus.row:
-          for (var i = 0; i < boardSize; i++) {
-            queue.add((row: cell.row, col: i));
-          }
+          queue.addAll(_row(cell.row));
         case Bonus.column:
-          for (var i = 0; i < boardSize; i++) {
-            queue.add((row: i, col: cell.col));
-          }
+          queue.addAll(_column(cell.col));
+        case Bonus.color:
+          queue.addAll(_ofColor(_at(cell).color));
         case null:
       }
     }
 
     final removed = [for (final cell in cleared) _at(cell)];
-    score += cleared.length * pointsPerGem * chain;
+    score += cleared.length * pointsPerGem * min(chain, maxMultiplier);
+    charge += cleared.length;
     _drop(cleared, created);
     return CascadeStep(
       removed: removed,
@@ -160,6 +291,8 @@ class Match3 {
       grid: grid,
       chain: chain,
       score: score,
+      charge: charge,
+      effect: effect,
     );
   }
 
@@ -185,7 +318,29 @@ class Match3 {
   }
 
   Gem _at(Cell cell) => _grid[cell.row][cell.col];
+
+  Iterable<Cell> _ofColor(GemColor color) =>
+      _cells.where((cell) => _at(cell).color == color);
 }
+
+Iterable<Cell> get _cells sync* {
+  for (var row = 0; row < boardSize; row++) {
+    yield* _row(row);
+  }
+}
+
+Iterable<Cell> _row(int row) =>
+    Iterable.generate(boardSize, (col) => (row: row, col: col));
+
+Iterable<Cell> _column(int col) =>
+    Iterable.generate(boardSize, (row) => (row: row, col: col));
+
+/// Срабатывает ли обмен сам по себе, без ряда: два бонуса
+/// или цветная бомба с любой фишкой.
+bool isCombo(Gem a, Gem b) =>
+    a.bonus == Bonus.color ||
+    b.bonus == Bonus.color ||
+    (a.bonus != null && b.bonus != null);
 
 /// Все ряды из трёх и более фишек одного цвета.
 List<List<Cell>> findRuns(List<List<Gem>> grid) {
@@ -211,7 +366,8 @@ List<List<Cell>> findRuns(List<List<Gem>> grid) {
   return runs;
 }
 
-/// Все обмены, после которых что-нибудь совпадёт.
+/// Все обмены, после которых что-нибудь совпадёт или сработает.
+/// На поле не должно быть готовых рядов: проверяются только сдвинутые фишки.
 List<Move> validMoves(List<List<Gem>> grid) {
   final copy = [
     for (final row in grid) [...row],
@@ -222,13 +378,39 @@ List<Move> validMoves(List<List<Gem>> grid) {
       final cell = (row: row, col: col);
       for (final next in [(row: row, col: col + 1), (row: row + 1, col: col)]) {
         if (next.row == boardSize || next.col == boardSize) continue;
+        final combo = isCombo(
+          copy[cell.row][cell.col],
+          copy[next.row][next.col],
+        );
         _exchange(copy, cell, next);
-        if (findRuns(copy).isNotEmpty) moves.add((cell, next));
+        if (combo || _inRun(copy, cell) || _inRun(copy, next)) {
+          moves.add((cell, next));
+        }
         _exchange(copy, cell, next);
       }
     }
   }
   return moves;
+}
+
+bool _inRun(List<List<Gem>> grid, Cell cell) {
+  final color = grid[cell.row][cell.col].color;
+  int same(int rowStep, int colStep) {
+    var count = 0;
+    var row = cell.row + rowStep, col = cell.col + colStep;
+    while (row >= 0 &&
+        row < boardSize &&
+        col >= 0 &&
+        col < boardSize &&
+        grid[row][col].color == color) {
+      count++;
+      row += rowStep;
+      col += colStep;
+    }
+    return count;
+  }
+
+  return same(0, -1) + same(0, 1) >= 2 || same(-1, 0) + same(1, 0) >= 2;
 }
 
 bool _isPlayable(List<List<Gem>> grid) =>

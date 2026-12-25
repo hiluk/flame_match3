@@ -21,16 +21,18 @@ void main() {
   };
   for (final MapEntry(key: name, value: choose) in bots.entries) {
     final scores = <int>[];
+    var bestMove = 0;
     for (var seed = 0; seed < games; seed++) {
       final rng = Random(seed);
       var total = 0;
       var game = Match3(rng);
       for (var move = 0; move < movesPerGame; move++) {
         // Счёт копим отдельно, чтобы победа не обрывала партию.
-        game = Match3.from(game.grid, rng);
+        game = Match3.from(game.grid, rng)..charge = game.charge;
         final (a, b) = choose(game, rng);
         game.swap(a, b);
         total += game.score;
+        bestMove = max(bestMove, game.score);
       }
       scores.add(total);
     }
@@ -38,7 +40,8 @@ void main() {
     final wins = scores.where((score) => score >= goalScore).length;
     print(
       '$name: p25 ${scores[games ~/ 4]}, медиана ${scores[games ~/ 2]}, '
-      'p75 ${scores[games * 3 ~/ 4]}, побед ${100 * wins / games}%',
+      'p75 ${scores[games * 3 ~/ 4]}, побед ${100 * wins / games}%, '
+      'лучший ход $bestMove',
     );
   }
 }
