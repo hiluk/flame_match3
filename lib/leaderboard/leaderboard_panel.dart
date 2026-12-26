@@ -157,13 +157,19 @@ class LeaderboardPanel extends StatelessWidget {
   );
 }
 
-/// Спрашивает имя до первой партии. Закрыть окно без имени нельзя:
-/// иначе результат некуда записать.
+/// Спрашивает имя до первой партии. Без имени тоже можно играть: результат
+/// подождёт, пока игрок не назовёт себя в таблице.
 class NamePanel extends StatelessWidget {
-  const NamePanel({super.key, required this.skin, required this.onSubmit});
+  const NamePanel({
+    super.key,
+    required this.skin,
+    required this.onSubmit,
+    required this.onSkip,
+  });
 
   final Skin skin;
   final void Function(String name) onSubmit;
+  final VoidCallback onSkip;
 
   @override
   Widget build(BuildContext context) => _Window(
@@ -193,8 +199,20 @@ class NamePanel extends StatelessWidget {
               autofocus: true,
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           _StartButton(skin, onPressed: submit),
+          const SizedBox(height: 4),
+          TextButton(
+            onPressed: onSkip,
+            child: Text(
+              'Играть без имени',
+              style: TextStyle(
+                fontFamily: skin.font,
+                color: skin.windowInk,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
         ],
       ),
     ),
