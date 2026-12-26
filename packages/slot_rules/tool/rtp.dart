@@ -1,17 +1,16 @@
-// Сверяет точный RTP с симуляцией: dart run tool/rtp.dart [раундов] [зерно]
-// ignore_for_file: avoid_print
 import 'dart:math';
 
 import 'package:slot_rules/slot_math.dart';
 import 'package:slot_rules/slot_rules.dart';
 
-void main(List<String> args) {
-  final rounds = args.isEmpty ? 2000000 : int.parse(args.first);
-  final rng = Random(args.length < 2 ? 1 : int.parse(args[1]));
+const rounds = 2000000;
+
+void main() {
+  final seeds = Random(1);
   var sum = 0.0, squares = 0.0, best = 0.0;
   var winning = 0, triggered = 0;
   for (var i = 0; i < rounds; i++) {
-    final round = Round.play(rng);
+    final round = Round.play(seeds.nextInt(1 << 32));
     final payout = round.coins / totalBet;
     sum += payout;
     squares += payout * payout;

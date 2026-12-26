@@ -1,6 +1,3 @@
-/// Правила слота: барабаны, линии, выплаты и бесплатные вращения.
-library;
-
 import 'dart:math';
 
 const rowCount = 3;
@@ -64,7 +61,6 @@ final int totalBet = paylines.length;
 const scattersForFreeSpins = 3;
 const freeSpinCount = 10;
 
-/// Во сколько раз больше платят бесплатные вращения.
 const freeSpinMultiplier = 2;
 
 typedef LineWin = ({int line, Symbol symbol, int count, int coins});
@@ -83,7 +79,6 @@ class Spin {
           .where((symbol) => symbol == Symbol.scatter)
           .length;
 
-  /// Останавливает каждый барабан в случайном месте.
   factory Spin.random(Random rng) => Spin([
     for (final reel in reels) windowAt(reel, rng.nextInt(reel.length)),
   ]);
@@ -97,7 +92,6 @@ class Spin {
   bool get startsFreeSpins => scatters >= scattersForFreeSpins;
 }
 
-/// Символы, видимые на барабане, который остановился на [stop].
 List<Symbol> windowAt(List<Symbol> reel, int stop) => [
   for (var row = 0; row < rowCount; row++) reel[(stop + row) % reel.length],
 ];
@@ -122,8 +116,8 @@ int linePay(Symbol symbol, int count) =>
 class Round {
   Round._(this.base, this.freeSpins);
 
-  /// Раунд полностью задан зерном: его можно повторить и проверить на сервере.
-  factory Round.play(Random rng) {
+  factory Round.play(int seed) {
+    final rng = Random(seed);
     final base = Spin.random(rng);
     return Round._(base, [
       if (base.startsFreeSpins)

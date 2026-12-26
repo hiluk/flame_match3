@@ -7,8 +7,7 @@ import 'package:test/test.dart';
 const c = Symbol.cherry, l = Symbol.lemon, p = Symbol.plum, s = Symbol.seven;
 const w = Symbol.wild, f = Symbol.scatter;
 
-/// Окно записано строками, как его видит игрок.
-Spin spin(List<List<Symbol>> rows) => Spin([
+Spin spinFromRows(List<List<Symbol>> rows) => Spin([
   for (var reel = 0; reel < reels.length; reel++)
     [for (final row in rows) row[reel]],
 ]);
@@ -28,7 +27,7 @@ void main() {
   });
 
   test('линия платит слева направо, wild заменяет символ', () {
-    final result = spin([
+    final result = spinFromRows([
       [l, p, l, p, l],
       [s, w, s, s, c],
       [p, c, p, c, p],
@@ -38,7 +37,7 @@ void main() {
   });
 
   test('разрыв линии и две одинаковые не платят', () {
-    final result = spin([
+    final result = spinFromRows([
       [l, p, c, p, l],
       [s, s, c, s, s],
       [p, c, l, c, p],
@@ -47,7 +46,7 @@ void main() {
   });
 
   test('scatter считается по всему окну и не продолжает линию', () {
-    final result = spin([
+    final result = spinFromRows([
       [f, p, l, p, f],
       [s, s, f, s, s],
       [p, c, p, c, p],
@@ -60,8 +59,8 @@ void main() {
   test('раунд повторяется по зерну, бесплатные вращения удваивают', () {
     var withFreeSpins = 0;
     for (var seed = 0; seed < 300; seed++) {
-      final round = Round.play(Random(seed));
-      expect(Round.play(Random(seed)).coins, round.coins);
+      final round = Round.play(seed);
+      expect(Round.play(seed).coins, round.coins);
       final free = round.freeSpins;
       expect(free, hasLength(round.base.startsFreeSpins ? 10 : 0));
       expect(
@@ -74,7 +73,6 @@ void main() {
   });
 
   test('формула совпадает с перебором всех сочетаний на линии', () {
-    // Все 32⁵ остановок долго перебирать, поэтому одинаковые символы сложены.
     var total = 0.0;
     void walk(List<Symbol> line, double chance) {
       if (line.length == reels.length) {
@@ -102,11 +100,11 @@ void main() {
     expect(rtp, closeTo(0.9572, 0.00005));
 
     const rounds = 200000;
-    final rng = Random(7);
+    final seeds = Random(7);
     var sum = 0.0, squares = 0.0;
     var triggered = 0;
     for (var i = 0; i < rounds; i++) {
-      final round = Round.play(rng);
+      final round = Round.play(seeds.nextInt(1 << 32));
       final payout = round.coins / totalBet;
       sum += payout;
       squares += payout * payout;
