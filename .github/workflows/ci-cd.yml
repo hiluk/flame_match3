@@ -29,29 +29,41 @@ jobs:
         working-directory: packages/match3_rules
       - run: dart test
         working-directory: server
-      - run: >-
-          flutter build web --base-href "/${{ github.event.repository.name }}/"
-          --dart-define=LEADERBOARD_URL=https://flame-match3.duckdns.org:9443/api/scores
-      - uses: actions/upload-pages-artifact@v5
+      # Игра и таблица лидеров живут на одном адресе.
+      - run: flutter build web --dart-define=LEADERBOARD_URL=/api/scores
+      - uses: actions/upload-artifact@v7
         if: github.ref == 'refs/heads/main'
         with:
+          name: web
           path: build/web
 
   # Публикует ту же сборку, что прошла проверки.
-  # Ручное подтверждение задаётся в окружении github-pages.
+  # Ручное подтверждение задаётся в окружении production.
   deploy:
     needs: check
-    if: github.ref == 'refs/heads/main' && !github.event.repository.private
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
     concurrency:
-      group: pages
+      group: production
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: production
+      url: https://flame-match3.duckdns.org:9443/
     steps:
-      - uses: actions/deploy-pages@v5
-        id: deployment
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: web
+      # Ключ умеет только загружать файлы в папку игры.
+      - name: Загрузить на сервер
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          rsync -rt --delete-after --delay-updates \
+            -e 'ssh -p 2222 -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes' \
+            web/ match3-deploy@flame-match3.duckdns.org:/
+      - run: curl -fsS --retry 3 -o /dev/null https://flame-match3.duckdns.org:9443/
