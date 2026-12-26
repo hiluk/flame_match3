@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:match3_rules/leaderboard_rules.dart';
 import 'package:match3_rules/match3_rules.dart';
 import 'package:match3_server/api.dart';
 import 'package:match3_server/leaderboard.dart';
@@ -24,10 +25,7 @@ Replay play(int seed) {
 
 Map<String, Object?> body(Replay replay, {String name = 'Анна'}) => {
   'name': name,
-  'seed': replay.seed,
-  'moves': [
-    for (final (from, to) in replay.moves) [from.row, from.col, to.row, to.col],
-  ],
+  ...replayToJson(replay),
 };
 
 void main() {
@@ -91,9 +89,10 @@ void main() {
 
   test('у игрока остаётся лучшая партия, порядок: ходы, потом очки', () async {
     final replays = [for (var seed = 0; seed < 30; seed++) play(seed)];
-    int compare(Replay a, Replay b) => a.moves.length != b.moves.length
-        ? a.moves.length - b.moves.length
-        : replayScore(b)! - replayScore(a)!;
+    Result result(Replay replay) =>
+        (replay: replay, score: replayScore(replay)!);
+    // Порядок в запросе SQL должен совпадать с общим правилом.
+    int compare(Replay a, Replay b) => compareResults(result(a), result(b));
     for (final (i, replay) in replays.indexed) {
       await send('POST', json: body(replay), player: i.isEven ? anna : boris);
     }

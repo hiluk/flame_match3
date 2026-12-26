@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:match3_rules/leaderboard_rules.dart';
 import 'package:match3_rules/match3_rules.dart';
 
 /// Строка таблицы лидеров.
 typedef Leader = ({int rank, String name, int score, int moves, bool isYou});
 
-/// Сервер не принял партию: повторять отправку бесполезно.
+/// Сервер не смог переиграть партию: повторять отправку бесполезно.
 class ResultRejected implements Exception {
   const ResultRejected(this.body);
 
@@ -14,32 +15,6 @@ class ResultRejected implements Exception {
 
   @override
   String toString() => 'Сервер не принял партию: $body';
-}
-
-/// Обмен записан как `[строка, столбец, строка, столбец]`.
-Map<String, Object> replayToJson(Replay replay) => {
-  'seed': replay.seed,
-  'moves': [
-    for (final (from, to) in replay.moves) [from.row, from.col, to.row, to.col],
-  ],
-};
-
-/// Null, если запись испорчена.
-Replay? replayFromJson(Object? json) {
-  if (json case {'seed': final int seed, 'moves': final List<Object?> list}) {
-    final moves = <Move>[
-      for (final move in list)
-        if (move case [
-          final int row,
-          final int col,
-          final int toRow,
-          final int toCol,
-        ])
-          ((row: row, col: col), (row: toRow, col: toCol)),
-    ];
-    if (moves.length == list.length) return (seed: seed, moves: moves);
-  }
-  return null;
 }
 
 /// Запросы к таблице лидеров, сервер лежит в папке `server`.
@@ -73,7 +48,7 @@ class LeaderboardApi {
 
   List<Leader> _read(http.Response response) {
     final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-    if (response.statusCode case 400 || 422) throw ResultRejected(body);
+    if (response.statusCode == 422) throw ResultRejected(body);
     if (response.statusCode != 200) {
       throw http.ClientException('Ответ ${response.statusCode}', url);
     }

@@ -2,16 +2,11 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:bloc/bloc.dart';
+import 'package:match3_rules/leaderboard_rules.dart';
 import 'package:match3_rules/match3_rules.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'leaderboard_api.dart';
-
-/// Законченная партия и её счёт.
-typedef Result = ({Replay replay, int score});
-
-/// Столько же знаков разрешает сервер.
-const maxNameLength = 16;
 
 enum LeaderboardStatus { loading, ready, failed }
 
@@ -46,7 +41,9 @@ class LeaderboardState {
 class LeaderboardCubit extends Cubit<LeaderboardState> {
   LeaderboardCubit(this._api, [this._storage])
     : _player = _storage?.getString(_playerKey) ?? _newPlayer(),
-      super(LeaderboardState(name: _storage?.getString(_nameKey))) {
+      super(
+        LeaderboardState(name: playerName(_storage?.getString(_nameKey) ?? '')),
+      ) {
     _storage?.setString(_playerKey, _player).ignore();
     _best = _unsent = _readBest(_storage);
   }
@@ -102,26 +99,20 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
   Future<void> finishGame(Replay replay, int score) async {
     final result = (replay: replay, score: score);
     final best = _best;
-    if (best == null || _isBetter(result, best)) {
+    if (best == null || compareResults(result, best) < 0) {
       _best = _unsent = result;
       _storage?.setString(_bestKey, jsonEncode(replayToJson(replay))).ignore();
     }
     if (state.name != null) await refresh();
   }
 
-  /// Порядок тот же, что на сервере: меньше ходов, потом больше очков.
-  static bool _isBetter(Result result, Result than) {
-    final fewer = than.replay.moves.length - result.replay.moves.length;
-    return fewer != 0 ? fewer > 0 : result.score > than.score;
-  }
-
-  /// Пустое имя не принимается.
-  Future<void> rename(String name) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return;
+  /// Имя, которое не примет сервер, не меняет ничего.
+  Future<void> rename(String raw) async {
+    final name = playerName(raw);
+    if (name == null) return;
     _unsent = _best;
-    emit(state.copyWith(name: trimmed));
-    _storage?.setString(_nameKey, trimmed).ignore();
+    emit(state.copyWith(name: name));
+    _storage?.setString(_nameKey, name).ignore();
     await refresh();
   }
 

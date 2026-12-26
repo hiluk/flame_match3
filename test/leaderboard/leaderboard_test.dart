@@ -94,6 +94,21 @@ void main() {
     expect(posts(), hasLength(1));
   });
 
+  test('негодное имя не принимается, а ошибка 400 не стирает партию', () async {
+    final cubit = LeaderboardCubit(api());
+    await cubit.finishGame(replay(20), 3000);
+    await cubit.rename('🇦🇲' * 9);
+    expect(cubit.state.name, isNull);
+    expect(requests, isEmpty);
+
+    answer = (_) => http.Response('{}', 400);
+    await cubit.rename('Анна');
+    expect(cubit.state.status, LeaderboardStatus.failed);
+    answer = (_) => table();
+    await cubit.refresh();
+    expect(posts(), hasLength(2));
+  });
+
   test('опоздавший ответ не затирает новый', () async {
     final slow = Completer<http.Response>();
     final cubit = LeaderboardCubit(api());
@@ -182,6 +197,9 @@ void main() {
     await settle();
     expect(find.text('Как вас зовут?'), findsOneWidget);
     expect(bloc.state.turn, isNull);
+    // Флаг — это два знака, девятый в имя не помещается.
+    await tester.enterText(find.byType(TextField), '🇦🇲' * 9);
+    expect(find.text('🇦🇲' * 8), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Анна');
     await tester.pump();
     await tester.tap(find.text('Начать'));
