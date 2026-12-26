@@ -37,7 +37,6 @@ jobs:
           name: web
           path: build/web
 
-  # Телефонам нужен полный адрес таблицы: своего сайта у приложения нет.
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -53,7 +52,6 @@ jobs:
           flutter-version: 3.38.0
           cache: true
       - run: flutter pub get --enforce-lockfile
-      # Без ключа сборка подписана отладочным и в релиз не идёт.
       - name: Взять ключ подписи
         if: github.ref == 'refs/heads/main' && vars.ANDROID_RELEASE == 'true'
         env:
@@ -63,7 +61,8 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 -d > android/release.jks
           printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=release\nkeyPassword=%s\n' \
             "$PASSWORD" "$PASSWORD" > android/key.properties
-      - run: >-
+      - name: Собрать APK с полным адресом таблицы лидеров
+        run: >-
           flutter build apk --release --target-platform android-arm64
           --build-number ${{ github.run_number }}
           --dart-define=LEADERBOARD_URL=https://flame-match3.duckdns.org:9443/api/scores
@@ -72,7 +71,6 @@ jobs:
           name: android
           path: build/app/outputs/flutter-apk/app-release.apk
 
-  # Включается переменной ANDROID_RELEASE, когда в секретах есть ключ подписи.
   release-android:
     needs: [check, android]
     if: github.ref == 'refs/heads/main' && vars.ANDROID_RELEASE == 'true'

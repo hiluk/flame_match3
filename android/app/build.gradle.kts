@@ -7,7 +7,6 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Ключ подписи лежит вне репозитория: в android/key.properties или в секретах CI.
 val keyFile = rootProject.file("key.properties")
 val keys = Properties().apply {
     if (keyFile.exists()) keyFile.inputStream().use { load(it) }
@@ -50,7 +49,6 @@ android {
 
     buildTypes {
         release {
-            // Без своего ключа сборка годится только для проверки на устройстве.
             signingConfig = signingConfigs.getByName(if (keyFile.exists()) "release" else "debug")
         }
     }
