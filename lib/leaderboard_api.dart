@@ -16,6 +16,32 @@ class ResultRejected implements Exception {
   String toString() => 'Сервер не принял партию: $body';
 }
 
+/// Обмен записан как `[строка, столбец, строка, столбец]`.
+Map<String, Object> replayToJson(Replay replay) => {
+  'seed': replay.seed,
+  'moves': [
+    for (final (from, to) in replay.moves) [from.row, from.col, to.row, to.col],
+  ],
+};
+
+/// Null, если запись испорчена.
+Replay? replayFromJson(Object? json) {
+  if (json case {'seed': final int seed, 'moves': final List<Object?> list}) {
+    final moves = <Move>[
+      for (final move in list)
+        if (move case [
+          final int row,
+          final int col,
+          final int toRow,
+          final int toCol,
+        ])
+          ((row: row, col: col), (row: toRow, col: toCol)),
+    ];
+    if (moves.length == list.length) return (seed: seed, moves: moves);
+  }
+  return null;
+}
+
 /// Запросы к таблице лидеров, сервер лежит в папке `server`.
 class LeaderboardApi {
   LeaderboardApi(this.url, {http.Client? client})
@@ -40,14 +66,7 @@ class LeaderboardApi {
         .post(
           url,
           headers: {'X-Player': player, 'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'name': name,
-            'seed': replay.seed,
-            'moves': [
-              for (final (from, to) in replay.moves)
-                [from.row, from.col, to.row, to.col],
-            ],
-          }),
+          body: jsonEncode({'name': name, ...replayToJson(replay)}),
         )
         .timeout(_timeout),
   );

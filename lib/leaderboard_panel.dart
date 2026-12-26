@@ -1,13 +1,30 @@
 import 'package:flame/flame.dart';
+import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'leaderboard_api.dart';
 import 'leaderboard_cubit.dart';
+import 'match3_game.dart';
 import 'skin.dart';
 
-/// Окно таблицы лидеров. Нарисовано виджетами, а не в сцене: здесь нужны
-/// ввод имени и прокрутка. Размеры те же, что у сцены, 400×700.
+/// Слои таблицы лидеров поверх сцены. Нарисованы виджетами, а не в сцене:
+/// здесь нужны ввод имени и прокрутка.
+final leaderboardOverlays = <String, OverlayWidgetBuilder<Match3Game>>{
+  Match3Game.leaderboardOverlay: (_, game) => LeaderboardPanel(
+    skin: game.shownSkin.value,
+    cubit: game.leaderboard!,
+    onClose: () => game.overlays.remove(Match3Game.leaderboardOverlay),
+  ),
+  Match3Game.nameOverlay: (_, game) => NamePanel(
+    skin: game.shownSkin.value,
+    onSubmit: (name) {
+      game.leaderboard!.rename(name);
+      game.overlays.remove(Match3Game.nameOverlay);
+    },
+  ),
+};
+
 class LeaderboardPanel extends StatelessWidget {
   const LeaderboardPanel({
     super.key,
@@ -24,86 +41,33 @@ class LeaderboardPanel extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: skin.veil,
-    child: DefaultTextStyle(
-      style: TextStyle(
-        fontFamily: skin.font,
-        fontSize: 12,
-        color: skin.windowInk,
-      ),
-      child: Stack(
+  Widget build(BuildContext context) => _Window(
+    skin: skin,
+    onTapOutside: onClose,
+    child: BlocBuilder<LeaderboardCubit, LeaderboardState>(
+      bloc: cubit,
+      builder: (context, state) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onClose,
-            ),
-          ),
-          Center(
-            child: FittedBox(
-              child: SizedBox(
-                width: 400,
-                height: 700,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // Поля картинки заняты тенью.
-                    Positioned(
-                      left: -52,
-                      top: 98,
-                      width: 504,
-                      height: 514,
-                      child: IgnorePointer(
-                        child: RawImage(
-                          image: Flame.images.fromCache(
-                            '${skin.name}/window.webp',
-                          ),
-                          fit: BoxFit.fill,
-                          filterQuality: FilterQuality.medium,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 40,
-                      top: 190,
-                      width: 320,
-                      height: 330,
-                      // Касания внутри окна его не закрывают.
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {},
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                          child:
-                              BlocBuilder<LeaderboardCubit, LeaderboardState>(
-                                bloc: cubit,
-                                builder: (context, state) => Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    _header(),
-                                    _NameField(
-                                      // После сохранения поле строится заново.
-                                      key: ValueKey(state.name),
-                                      skin: skin,
-                                      name: state.name,
-                                      hasUnsent: state.hasUnsent,
-                                      onSubmit: cubit.rename,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Expanded(child: _table(state)),
-                                  ],
-                                ),
-                              ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+          _header(),
+          _NameForm(
+            // После сохранения поле строится заново.
+            key: ValueKey(state.name),
+            name: state.name,
+            onSubmit: cubit.rename,
+            builder: (controller, submit) => _NameField(
+              skin: skin,
+              controller: controller,
+              onSubmit: submit,
+              suffixIcon: IconButton(
+                tooltip: 'Сохранить имя',
+                onPressed: submit,
+                icon: Icon(Icons.check, color: skin.windowInk),
               ),
             ),
           ),
+          const SizedBox(height: 8),
+          Expanded(child: _table(state)),
         ],
       ),
     ),
@@ -209,25 +173,189 @@ class LeaderboardPanel extends StatelessWidget {
   );
 }
 
-class _NameField extends StatefulWidget {
-  const _NameField({
-    super.key,
-    required this.skin,
-    required this.name,
-    required this.hasUnsent,
-    required this.onSubmit,
-  });
+/// Спрашивает имя до первой партии. Закрыть окно без имени нельзя:
+/// иначе результат некуда записать.
+class NamePanel extends StatelessWidget {
+  const NamePanel({super.key, required this.skin, required this.onSubmit});
 
   final Skin skin;
-  final String? name;
-  final bool hasUnsent;
   final void Function(String name) onSubmit;
 
   @override
-  State<_NameField> createState() => _NameFieldState();
+  Widget build(BuildContext context) => _Window(
+    skin: skin,
+    child: _NameForm(
+      onSubmit: onSubmit,
+      builder: (controller, submit) => Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Text(
+            'Как вас зовут?',
+            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Под этим именем ваш результат\nпопадёт в таблицу лидеров',
+            textAlign: TextAlign.center,
+            style: TextStyle(height: 1.4),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: _NameField(
+              skin: skin,
+              controller: controller,
+              onSubmit: submit,
+              autofocus: true,
+            ),
+          ),
+          const SizedBox(height: 28),
+          _StartButton(skin, onPressed: submit),
+        ],
+      ),
+    ),
+  );
 }
 
-class _NameFieldState extends State<_NameField> {
+/// Кнопка с той же картинкой, что у кнопок сцены.
+class _StartButton extends StatelessWidget {
+  const _StartButton(this.skin, {required this.onPressed});
+
+  final Skin skin;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    enabled: onPressed != null,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onPressed,
+      child: Opacity(
+        opacity: onPressed == null ? 0.5 : 1,
+        child: SizedBox(
+          width: 220,
+          height: 60,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              // Поля картинки заняты тенью.
+              Positioned(
+                left: -28,
+                top: -28,
+                width: 276,
+                height: 116,
+                child: _picture(skin, 'button_normal'),
+              ),
+              Text(
+                'Начать',
+                style: TextStyle(
+                  fontSize: 16,
+                  color: skin.buttonInk,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Widget _picture(Skin skin, String name) => RawImage(
+  image: Flame.images.fromCache('${skin.name}/$name.webp'),
+  fit: BoxFit.fill,
+  filterQuality: FilterQuality.medium,
+);
+
+/// Окно того же размера и на том же месте, что окна сцены 400×700.
+class _Window extends StatelessWidget {
+  const _Window({required this.skin, required this.child, this.onTapOutside});
+
+  final Skin skin;
+  final Widget child;
+  final VoidCallback? onTapOutside;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: skin.veil,
+    child: DefaultTextStyle(
+      style: TextStyle(
+        fontFamily: skin.font,
+        fontSize: 12,
+        color: skin.windowInk,
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTapOutside,
+            ),
+          ),
+          Center(
+            child: FittedBox(
+              child: SizedBox(
+                width: 400,
+                height: 700,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Поля картинки заняты тенью.
+                    Positioned(
+                      left: -52,
+                      top: 98,
+                      width: 504,
+                      height: 514,
+                      child: IgnorePointer(child: _picture(skin, 'window')),
+                    ),
+                    Positioned(
+                      left: 40,
+                      top: 190,
+                      width: 320,
+                      height: 330,
+                      // Касания внутри окна его не закрывают.
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {},
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Хранит набранное имя. Пока оно пустое, submit в [builder] равен null.
+class _NameForm extends StatefulWidget {
+  const _NameForm({
+    super.key,
+    this.name,
+    required this.onSubmit,
+    required this.builder,
+  });
+
+  final String? name;
+  final void Function(String name) onSubmit;
+  final Widget Function(TextEditingController controller, VoidCallback? submit)
+  builder;
+
+  @override
+  State<_NameForm> createState() => _NameFormState();
+}
+
+class _NameFormState extends State<_NameForm> {
   late final _controller = TextEditingController(text: widget.name);
 
   @override
@@ -237,37 +365,55 @@ class _NameFieldState extends State<_NameField> {
   }
 
   @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _controller,
+    builder: (_, value, _) => widget.builder(
+      _controller,
+      value.text.trim().isEmpty ? null : () => widget.onSubmit(value.text),
+    ),
+  );
+}
+
+class _NameField extends StatelessWidget {
+  const _NameField({
+    required this.skin,
+    required this.controller,
+    required this.onSubmit,
+    this.autofocus = false,
+    this.suffixIcon,
+  });
+
+  final Skin skin;
+  final TextEditingController controller;
+  final VoidCallback? onSubmit;
+  final bool autofocus;
+  final Widget? suffixIcon;
+
+  @override
   Widget build(BuildContext context) {
-    final ink = widget.skin.windowInk;
-    final style = TextStyle(
-      fontFamily: widget.skin.font,
-      fontSize: 13,
-      color: ink,
-    );
+    final ink = skin.windowInk;
+    final style = TextStyle(fontFamily: skin.font, fontSize: 13, color: ink);
     final line = UnderlineInputBorder(
       borderSide: BorderSide(color: ink.withAlpha(120)),
     );
     return TextField(
-      controller: _controller,
+      controller: controller,
+      autofocus: autofocus,
       maxLength: maxNameLength,
       style: style,
       cursorColor: ink,
       textInputAction: TextInputAction.done,
-      onSubmitted: widget.onSubmit,
+      onSubmitted: (_) => onSubmit?.call(),
       decoration: InputDecoration(
         isDense: true,
         counterText: '',
-        hintText: widget.hasUnsent ? 'Имя для результата' : 'Имя в таблице',
+        hintText: 'Ваше имя',
         hintStyle: style.copyWith(color: ink.withAlpha(160)),
         enabledBorder: line,
         focusedBorder: line.copyWith(
           borderSide: BorderSide(color: ink, width: 2),
         ),
-        suffixIcon: IconButton(
-          tooltip: 'Сохранить имя',
-          onPressed: () => widget.onSubmit(_controller.text),
-          icon: Icon(Icons.check, color: ink),
-        ),
+        suffixIcon: suffixIcon,
       ),
     );
   }
