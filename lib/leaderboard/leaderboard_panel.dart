@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:match3_rules/leaderboard_rules.dart';
 
 import '../skins/skin.dart';
+import '../ui/texts.dart';
 import 'leaderboard_api.dart';
 import 'leaderboard_cubit.dart';
 
@@ -414,10 +415,3 @@ TextEditingValue _fitName(TextEditingValue _, TextEditingValue value) {
     selection: TextSelection.collapsed(offset: text.string.length),
   );
 }
-
-/// Слово «ход» в нужной форме. Ходов в партии не больше двадцати.
-String movesText(int count) => switch (count) {
-  1 => '1 ход',
-  2 || 3 || 4 => '$count хода',
-  _ => '$count ходов',
-};

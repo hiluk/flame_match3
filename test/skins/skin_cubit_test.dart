@@ -1,5 +1,6 @@
 import 'package:flame_match3/skins/skin.dart';
 import 'package:flame_match3/skins/skin_cubit.dart';
+import 'package:flame_match3/storage/game_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -11,17 +12,17 @@ void main() {
   });
 
   test('без сохранённого выбора включается мягкое 3D', () async {
-    expect(SkinCubit().state, Skin.soft);
-    expect(SkinCubit(await SkinCubit.openStorage()).state, Skin.soft);
+    expect(SkinCubit(GameStorage()).state, Skin.soft);
+    expect(SkinCubit(await GameStorage.open()).state, Skin.soft);
   });
 
   test(
     'любой стиль можно выбрать сразу, и выбор переживает перезапуск',
     () async {
       for (final skin in Skin.values) {
-        SkinCubit(await SkinCubit.openStorage()).select(skin);
+        SkinCubit(await GameStorage.open()).select(skin);
         await pumpEventQueue();
-        expect(SkinCubit(await SkinCubit.openStorage()).state, skin);
+        expect(SkinCubit(await GameStorage.open()).state, skin);
       }
     },
   );

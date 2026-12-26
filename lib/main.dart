@@ -2,7 +2,6 @@ import 'package:bloc/bloc.dart';
 import 'package:flame/game.dart';
 import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'game/game_bloc.dart';
 import 'game/game_logger.dart';
@@ -11,6 +10,7 @@ import 'game/overlays.dart';
 import 'leaderboard/leaderboard_api.dart';
 import 'leaderboard/leaderboard_cubit.dart';
 import 'skins/skin_cubit.dart';
+import 'storage/game_storage.dart';
 import 'ui/backdrop.dart';
 
 /// Адрес таблицы лидеров, на сайте может быть относительным.
@@ -21,15 +21,19 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const logger = GameLogger();
   Bloc.observer = logger;
+  final storage = await _openStorage(logger);
+  final bloc = GameBloc(storage);
+  final leaderboard = _leaderboardUrl.isEmpty
+      ? null
+      : LeaderboardCubit(
+          LeaderboardApi(Uri.base.resolve(_leaderboardUrl)),
+          storage,
+        );
+  if (leaderboard != null) bloc.results.listen(leaderboard.finishGame);
   final game = Match3Game(
-    bloc: GameBloc(),
-    skins: SkinCubit(await _open(SkinCubit.openStorage, logger)),
-    leaderboard: _leaderboardUrl.isEmpty
-        ? null
-        : LeaderboardCubit(
-            LeaderboardApi(Uri.base.resolve(_leaderboardUrl)),
-            await _open(LeaderboardCubit.openStorage, logger),
-          ),
+    bloc: bloc,
+    skins: SkinCubit(storage),
+    leaderboard: leaderboard,
     // Игра не должна падать, если браузер не дал воспроизвести звук.
     playSound: (file, volume) => FlameAudio.play(file, volume: volume).ignore(),
   );
@@ -52,15 +56,11 @@ Future<void> main() async {
   );
 }
 
-/// Без хранилища, например в приватном окне, игра работает, но забывает стиль и имя.
-Future<SharedPreferencesWithCache?> _open(
-  Future<SharedPreferencesWithCache> Function() openStorage,
-  GameLogger logger,
-) async {
+Future<GameStorage> _openStorage(GameLogger logger) async {
   try {
-    return await openStorage();
+    return await GameStorage.open();
   } catch (error) {
     logger.log('Хранилище недоступно: $error');
-    return null;
+    return GameStorage();
   }
 }

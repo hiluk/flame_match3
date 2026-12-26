@@ -286,7 +286,6 @@ class Match3Game extends FlameGame {
   void _finish(GameState state) {
     final won = state.phase == GamePhase.won;
     _play(won ? 'win' : 'lose');
-    leaderboard?.finishGame(state.replay, state.score);
     _showEnd(state);
   }
 

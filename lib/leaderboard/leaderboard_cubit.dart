@@ -1,11 +1,7 @@
-import 'dart:convert';
-import 'dart:math';
-
 import 'package:bloc/bloc.dart';
 import 'package:match3_rules/leaderboard_rules.dart';
-import 'package:match3_rules/match3_rules.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../storage/game_storage.dart';
 import 'leaderboard_api.dart';
 
 enum LeaderboardStatus { loading, ready, failed }
@@ -39,26 +35,12 @@ class LeaderboardState {
 /// Таблица лидеров. Пока игрок не назвал имя, на сервер ничего не уходит:
 /// лучшая партия ждёт. Не ушедшая из-за сбоя отправится со следующим запросом.
 class LeaderboardCubit extends Cubit<LeaderboardState> {
-  LeaderboardCubit(this._api, [this._storage])
-    : _player = _storage?.getString(_playerKey) ?? _newPlayer(),
-      super(
-        LeaderboardState(name: playerName(_storage?.getString(_nameKey) ?? '')),
-      ) {
-    _storage?.setString(_playerKey, _player).ignore();
-    _best = _unsent = _readBest(_storage);
-  }
-
-  static const _playerKey = 'match3.player', _nameKey = 'match3.name';
-  static const _bestKey = 'match3.best';
+  LeaderboardCubit(this._api, this._storage)
+    : _unsent = _storage.best,
+      super(LeaderboardState(name: _storage.name));
 
   final LeaderboardApi _api;
-  final SharedPreferencesWithCache? _storage;
-
-  /// Секрет игрока: по нему сервер узнаёт, чью строку обновить.
-  final String _player;
-
-  /// Лучшая партия. Хранится и после отправки: с ней уходит новое имя.
-  Result? _best;
+  final GameStorage _storage;
 
   /// Партия, которую сервер ещё не подтвердил. После запуска это снова лучшая:
   /// повторная отправка ничего не портит.
@@ -67,42 +49,9 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
   /// Номер последнего запроса: ответы на прежние уже неинтересны.
   var _request = 0;
 
-  static Future<SharedPreferencesWithCache> openStorage() =>
-      SharedPreferencesWithCache.create(
-        cacheOptions: const SharedPreferencesWithCacheOptions(
-          allowList: {_playerKey, _nameKey, _bestKey},
-        ),
-      );
-
-  static String _newPlayer() {
-    final random = Random.secure();
-    return [
-      for (var i = 0; i < 16; i++)
-        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ].join();
-  }
-
-  static Result? _readBest(SharedPreferencesWithCache? storage) {
-    final text = storage?.getString(_bestKey);
-    if (text == null) return null;
-    try {
-      final replay = replayFromJson(jsonDecode(text));
-      final score = replay == null ? null : replayScore(replay);
-      return score == null ? null : (replay: replay!, score: score);
-    } on FormatException {
-      return null;
-    }
-  }
-
-  /// Запоминает законченную партию, если она лучшая, и отправляет её,
-  /// если имя известно.
-  Future<void> finishGame(Replay replay, int score) async {
-    final result = (replay: replay, score: score);
-    final best = _best;
-    if (best == null || compareResults(result, best) < 0) {
-      _best = _unsent = result;
-      _storage?.setString(_bestKey, jsonEncode(replayToJson(replay))).ignore();
-    }
+  /// Законченная партия. Если она стала рекордом, её надо отправить.
+  Future<void> finishGame(Result result) async {
+    if (_storage.best == result) _unsent = result;
     if (state.name != null) await refresh();
   }
 
@@ -110,9 +59,9 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
   Future<void> rename(String raw) async {
     final name = playerName(raw);
     if (name == null) return;
-    _unsent = _best;
+    _unsent = _storage.best;
     emit(state.copyWith(name: name));
-    _storage?.setString(_nameKey, name).ignore();
+    _storage.saveName(name);
     await refresh();
   }
 
@@ -127,7 +76,7 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
       if (unsent != null && name != null) {
         top = await _submit(unsent, name);
       } else {
-        top = await _api.load(_player);
+        top = await _api.load(_storage.player);
       }
       if (isClosed) return;
       if (request == _request) {
@@ -144,16 +93,13 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
 
   Future<List<Leader>> _submit(Result result, String name) async {
     try {
-      final top = await _api.submit(_player, name, result.replay);
+      final top = await _api.submit(_storage.player, name, result.replay);
       // Пока шёл ответ, могли смениться и партия, и имя.
       if (_unsent == result && state.name == name) _unsent = null;
       return top;
     } on ResultRejected {
       if (_unsent == result) _unsent = null;
-      if (_best == result) {
-        _best = null;
-        _storage?.remove(_bestKey).ignore();
-      }
+      if (_storage.best == result) _storage.forgetBest();
       rethrow;
     }
   }
