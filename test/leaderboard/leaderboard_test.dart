@@ -181,9 +181,7 @@ void main() {
     );
   });
 
-  testWidgets('имя спрашивается до партии, и результат уходит сам', (
-    tester,
-  ) async {
+  Future<(GameBloc, LeaderboardCubit)> openGame(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -205,18 +203,52 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    Future<void> settle() async {
-      for (var i = 0; i < 20; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
+    return (bloc, cubit);
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
     }
+  }
+
+  testWidgets('без имени можно играть, а назвать себя позже', (tester) async {
+    final (bloc, cubit) = await openGame(tester);
+    await tester.tap(find.text('Играть без имени'));
+    await settle(tester);
+    expect(find.text('Как вас зовут?'), findsNothing);
+    expect(cubit.state.name, isNull);
+
+    final (a, b) = validMoves(bloc.state.grid).first;
+    Offset center(Cell cell) =>
+        Offset(18 + 52 * (cell.col + 0.5), 176 + 52 * (cell.row + 0.5));
+    await tester.dragFrom(center(a), center(b) - center(a));
+    await settle(tester);
+    expect(bloc.state.turn, isNotNull);
+
+    while (!bloc.state.phase.isOver) {
+      if (bloc.state.phase == GamePhase.playing) {
+        final (a, b) = validMoves(bloc.state.grid).first;
+        bloc.add(SwapRequested(a, b));
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await settle(tester);
+    expect(requests, isEmpty);
+    await cubit.rename('Анна');
+    expect(posts(), hasLength(1));
+  });
+
+  testWidgets('имя спрашивается до партии, и результат уходит сам', (
+    tester,
+  ) async {
+    final (bloc, _) = await openGame(tester);
 
     expect(find.text('Как вас зовут?'), findsOneWidget);
-    // Без имени окно не закрыть, и поле под ним не играется.
     await tester.tapAt(const Offset(200, 100));
     await tester.tap(find.text('Начать'));
     await tester.dragFrom(const Offset(44, 540), const Offset(52, 0));
-    await settle();
+    await settle(tester);
     expect(find.text('Как вас зовут?'), findsOneWidget);
     expect(bloc.state.turn, isNull);
     // Флаг — это два знака, девятый в имя не помещается.
@@ -225,7 +257,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Анна');
     await tester.pump();
     await tester.tap(find.text('Начать'));
-    await settle();
+    await settle(tester);
     expect(find.text('Как вас зовут?'), findsNothing);
     expect(posts(), isEmpty);
 
@@ -237,25 +269,25 @@ void main() {
       } while (bloc.state.phase == GamePhase.resolving);
     }
     expect(replayScore(bloc.state.replay), bloc.state.score);
-    await settle();
+    await settle(tester);
 
     expect(jsonDecode(posts().single.body)['name'], 'Анна');
 
     // Ссылка в окне итога. Имя можно сменить в таблице.
     await tester.tapAt(const Offset(200, 499));
-    await settle();
+    await settle(tester);
     expect(find.text('Таблица лидеров'), findsOneWidget);
     expect(find.text('4100'), findsOneWidget);
     expect(find.text('12 ходов'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Аня');
     await tester.pump();
     await tester.tap(find.byTooltip('Сохранить имя'));
-    await settle();
+    await settle(tester);
     expect(jsonDecode(posts().last.body)['name'], 'Аня');
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byTooltip('Закрыть'));
-    await settle();
+    await settle(tester);
     expect(find.text('Таблица лидеров'), findsNothing);
     expect(bloc.state.phase.isOver, isTrue);
   });
