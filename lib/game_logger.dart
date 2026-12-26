@@ -2,7 +2,7 @@ import 'package:bloc/bloc.dart';
 import 'package:flutter/foundation.dart';
 
 import 'game_bloc.dart';
-import 'match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 /// Пишет ход партии: обмены, звенья каскада, очки, заряд и итог.
 /// Ход попадает в лог целиком в момент обмена, до анимаций.
@@ -45,7 +45,7 @@ class GameLogger extends BlocObserver {
   }
 
   void _logStart(GameState state) => log(
-    'Новая партия: цель $goalScore, ходов ${state.movesLeft}, '
+    'Новая партия: зерно ${state.replay.seed}, цель $goalScore, ходов ${state.movesLeft}, '
     'заряд ${state.charge}/$chargeGoal',
   );
 

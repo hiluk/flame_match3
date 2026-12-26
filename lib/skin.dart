@@ -4,7 +4,7 @@ import 'package:flame/text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 const _pictures = [
   'balls',

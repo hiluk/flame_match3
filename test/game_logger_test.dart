@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:bloc/bloc.dart';
 import 'package:flame_match3/game_bloc.dart';
 import 'package:flame_match3/game_logger.dart';
-import 'package:flame_match3/match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -26,7 +26,7 @@ void main() {
 
   test('новая партия пишет цель, ходы и заряд', () {
     expect(lines, [
-      '[match3] Новая партия: цель $goalScore, ходов $movesPerGame, '
+      '[match3] Новая партия: зерно ${bloc.state.replay.seed}, цель $goalScore, ходов $movesPerGame, '
           'заряд $startCharge/$chargeGoal',
     ]);
   });

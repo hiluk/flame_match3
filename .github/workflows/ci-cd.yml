@@ -20,10 +20,18 @@ jobs:
           flutter-version: 3.38.0
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - run: dart format --output=none --set-exit-if-changed lib test tool
+      # Анализатор проверяет и вложенные пакеты, им нужны свои зависимости.
+      - run: dart pub get -C packages/match3_rules && dart pub get -C server --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test tool packages server
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build web --base-href "/${{ github.event.repository.name }}/"
+      - run: dart test
+        working-directory: packages/match3_rules
+      - run: dart test
+        working-directory: server
+      - run: >-
+          flutter build web --base-href "/${{ github.event.repository.name }}/"
+          --dart-define=LEADERBOARD_URL=https://flame-match3.duckdns.org:9443/api/scores
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:

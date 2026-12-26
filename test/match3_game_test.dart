@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flame_match3/game_bloc.dart';
-import 'package:flame_match3/match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 import 'package:flame_match3/match3_game.dart';
 import 'package:flame_match3/skin.dart';
 import 'package:flame_match3/skin_cubit.dart';
@@ -79,7 +79,7 @@ void main() {
     tester,
   ) async {
     await tester.runAsync(Skin.soft.load);
-    final bloc = GameBloc(rng: Random(4));
+    final bloc = GameBloc(rng: Random(0));
     addTearDown(bloc.close);
     final game = Match3Game(bloc: bloc, skins: SkinCubit());
     await tester.pumpWidget(GameWidget(game: game));
