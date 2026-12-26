@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'package:bloc/bloc.dart';
 
-import 'match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 /// Стадия партии глазами игрока. На [resolving] сцена проигрывает ход,
 /// и ввод закрыт.
@@ -28,6 +28,7 @@ class GameState {
     required this.movesLeft,
     required this.score,
     required this.charge,
+    required this.replay,
     this.turn,
     this.best = 0,
     this.isRecord = false,
@@ -39,6 +40,9 @@ class GameState {
   final int movesLeft;
   final int score;
   final int charge;
+
+  /// Запись партии, по ней сервер проверяет счёт.
+  final Replay replay;
 
   /// Последний ход партии, null до первого обмена.
   final Turn? turn;
@@ -56,6 +60,7 @@ class GameState {
     int? movesLeft,
     int? score,
     int? charge,
+    Replay? replay,
     Turn? turn,
     int? best,
     bool? isRecord,
@@ -66,6 +71,7 @@ class GameState {
     movesLeft: movesLeft ?? this.movesLeft,
     score: score ?? this.score,
     charge: charge ?? this.charge,
+    replay: replay ?? this.replay,
     turn: turn ?? this.turn,
     best: best ?? this.best,
     isRecord: isRecord ?? this.isRecord,
@@ -108,9 +114,13 @@ class SoundToggled extends GameEvent {
 class GameBloc extends Bloc<GameEvent, GameState> {
   GameBloc({Random? rng}) : this._(rng ?? Random());
 
-  GameBloc._(Random rng) : this._start(rng, Match3(rng));
+  GameBloc._(Random rng) : this._start(rng, _newSeed(rng));
 
-  GameBloc._start(this._rng, this._model) : super(_newGame(_model)) {
+  GameBloc._start(Random rng, int seed)
+    : this._play(rng, seed, Match3(Random(seed)));
+
+  GameBloc._play(this._rng, int seed, this._model)
+    : super(_newGame(_model, seed)) {
     on<SwapRequested>(_onSwapRequested);
     on<StepShown>(_onStepShown);
     on<TurnShown>(_onTurnShown);
@@ -120,19 +130,27 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     );
   }
 
+  /// Раздаёт зёрна: у каждой партии своё, чтобы её можно было переиграть.
   final Random _rng;
   Match3 _model;
 
-  static GameState _newGame(Match3 model, {int best = 0, bool muted = false}) =>
-      GameState(
-        phase: GamePhase.playing,
-        grid: model.grid,
-        movesLeft: model.movesLeft,
-        score: model.score,
-        charge: model.charge,
-        best: best,
-        muted: muted,
-      );
+  static int _newSeed(Random rng) => rng.nextInt(1 << 31);
+
+  static GameState _newGame(
+    Match3 model,
+    int seed, {
+    int best = 0,
+    bool muted = false,
+  }) => GameState(
+    phase: GamePhase.playing,
+    grid: model.grid,
+    movesLeft: model.movesLeft,
+    score: model.score,
+    charge: model.charge,
+    replay: (seed: seed, moves: const []),
+    best: best,
+    muted: muted,
+  );
 
   void _onSwapRequested(SwapRequested event, Emitter<GameState> emit) {
     if (state.phase != GamePhase.playing) return;
@@ -140,10 +158,15 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     final first = state.grid[from.row][from.col];
     final second = state.grid[to.row][to.col];
     final steps = _model.swap(from, to);
+    final (:seed, :moves) = state.replay;
     emit(
       state.copyWith(
         phase: GamePhase.resolving,
         movesLeft: _model.movesLeft,
+        replay: (
+          seed: seed,
+          moves: [...moves, if (steps.isNotEmpty) (from, to)],
+        ),
         turn: (first: first, second: second, steps: steps),
       ),
     );
@@ -175,7 +198,8 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
   void _onRestartRequested(RestartRequested event, Emitter<GameState> emit) {
     if (!state.phase.isOver) return;
-    _model = Match3(_rng);
-    emit(_newGame(_model, best: state.best, muted: state.muted));
+    final seed = _newSeed(_rng);
+    _model = Match3(Random(seed));
+    emit(_newGame(_model, seed, best: state.best, muted: state.muted));
   }
 }

@@ -4,17 +4,20 @@ import 'package:flutter/foundation.dart';
 
 import 'art.dart';
 import 'game_bloc.dart';
-import 'match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 import 'skin.dart';
 
 /// Окно итога.
 class EndPanel extends PositionComponent {
-  EndPanel(this.skin, this.state, {required this.onRestart})
+  EndPanel(this.skin, this.state, {required this.onRestart, this.onLeaderboard})
     : super(size: Vector2(400, 700), priority: 10);
 
   final Skin skin;
   final GameState state;
   final VoidCallback onRestart;
+
+  /// Открывает таблицу лидеров поверх окна. Null, если таблицы нет.
+  final VoidCallback? onLeaderboard;
 
   @override
   Future<void> onLoad() async {
@@ -51,30 +54,38 @@ class EndPanel extends PositionComponent {
 
   List<Component> _result(bool won) {
     final GameState(:score, :best, :isRecord) = state;
+    // Ссылка на таблицу занимает место под кнопкой.
+    final lift = onLeaderboard == null ? 0.0 : 24.0;
     return [
       _line(
         won ? 'Победа!' : 'Ходы закончились',
-        342,
+        342 - lift / 2,
         won ? 26 : 19,
         bold: true,
       ),
       // Счёт кратен pointsPerGem, поэтому слово всегда «очков».
       _line(
         won ? 'Набрано $score очков' : 'Не хватило ${goalScore - score} очков',
-        378,
+        378 - lift * 0.75,
         15,
       ),
       _line(
         isRecord ? 'Новый рекорд: $best' : 'Лучший результат: $best',
-        402,
+        402 - lift,
         12,
       ),
       PillButton(
         skin,
         'Ещё раз',
-        position: Vector2(90, 444),
+        position: Vector2(90, 444 - lift),
         onPressed: () => _close(onRestart),
       ),
+      if (onLeaderboard case final open?)
+        TextLink(
+          _line('Таблица лидеров', 0, 13),
+          center: Vector2(200, 499),
+          onPressed: open,
+        ),
     ];
   }
 

@@ -2,7 +2,7 @@
 // ignore_for_file: avoid_print
 import 'dart:math';
 
-import 'package:flame_match3/match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 void main() {
   const games = 1000;

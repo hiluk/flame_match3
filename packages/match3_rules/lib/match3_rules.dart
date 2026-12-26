@@ -27,6 +27,27 @@ enum GameStatus { playing, won, lost }
 typedef Cell = ({int row, int col});
 typedef Move = (Cell, Cell);
 
+/// Запись партии: по зерну и обменам её можно переиграть.
+/// Обмены без совпадения сюда не входят.
+typedef Replay = ({int seed, List<Move> moves});
+
+/// Переигрывает партию и возвращает её счёт. Null, если запись неверна:
+/// обмен недопустим, партия не закончена или обмены идут после её конца.
+int? replayScore(Replay replay) {
+  final game = Match3(Random(replay.seed));
+  for (final (from, to) in replay.moves) {
+    if (!_isOnBoard(from) || !_isOnBoard(to)) return null;
+    if (game.swap(from, to).isEmpty) return null;
+  }
+  return game.status == GameStatus.playing ? null : game.score;
+}
+
+bool _isOnBoard(Cell cell) =>
+    cell.row >= 0 &&
+    cell.row < boardSize &&
+    cell.col >= 0 &&
+    cell.col < boardSize;
+
 /// Сравнивается по ссылке: сцена узнаёт по ней, какая фишка куда упала.
 class Gem {
   Gem(this.color, [this.bonus]);

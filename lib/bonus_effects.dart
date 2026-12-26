@@ -6,7 +6,7 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
 
 import 'art.dart';
-import 'match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 import 'skin.dart';
 
 /// Две ракеты разлетаются от [cell] к краям поля и оставляют луч.

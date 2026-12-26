@@ -1,0 +1,195 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flame/game.dart';
+import 'package:flame_match3/game_bloc.dart';
+import 'package:flame_match3/leaderboard_api.dart';
+import 'package:flame_match3/leaderboard_cubit.dart';
+import 'package:flame_match3/leaderboard_panel.dart';
+import 'package:flame_match3/match3_game.dart';
+import 'package:flame_match3/skin.dart';
+import 'package:flame_match3/skin_cubit.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:match3_rules/match3_rules.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+const Move move = ((row: 0, col: 1), (row: 0, col: 2));
+
+Replay replay(int moves) => (seed: 7, moves: List.filled(moves, move));
+
+http.Response table([String name = 'Анна']) => http.Response.bytes(
+  utf8.encode(
+    jsonEncode({
+      'top': [
+        {'rank': 1, 'name': name, 'score': 4100, 'moves': 12, 'isYou': true},
+      ],
+    }),
+  ),
+  200,
+);
+
+void main() {
+  late List<http.Request> requests;
+  late FutureOr<http.Response> Function(http.Request) answer;
+
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    requests = [];
+    answer = (_) => table();
+  });
+
+  LeaderboardApi api() => LeaderboardApi(
+    Uri.parse('https://example.com/api/scores'),
+    client: MockClient((request) async {
+      requests.add(request);
+      return answer(request);
+    }),
+  );
+
+  Iterable<http.Request> posts() =>
+      requests.where((request) => request.method == 'POST');
+
+  test('без имени партия ждёт, а уходит лучшая', () async {
+    final cubit = LeaderboardCubit(api());
+    await cubit.finishGame(replay(20), 3000);
+    await cubit.finishGame(replay(15), 4000);
+    await cubit.finishGame(replay(15), 3900);
+    await cubit.refresh();
+    expect(posts(), isEmpty);
+    expect(cubit.state.hasUnsent, isTrue);
+
+    await cubit.rename('  Анна ');
+    final body = jsonDecode(posts().single.body) as Map;
+    expect(body['name'], 'Анна');
+    expect(body['seed'], 7);
+    expect(body['moves'], List.filled(15, [0, 1, 0, 2]));
+    expect(body, isNot(contains('score')));
+    expect(cubit.state.hasUnsent, isFalse);
+    expect(cubit.state.top.single.name, 'Анна');
+  });
+
+  test('после сбоя партия отправляется снова', () async {
+    final cubit = LeaderboardCubit(api());
+    await cubit.rename('Анна');
+    answer = (_) => throw http.ClientException('нет связи');
+    await cubit.finishGame(replay(20), 3000);
+    expect(cubit.state.status, LeaderboardStatus.failed);
+    expect(cubit.state.hasUnsent, isTrue);
+
+    answer = (_) => table();
+    await cubit.refresh();
+    expect(cubit.state.status, LeaderboardStatus.ready);
+    expect(cubit.state.hasUnsent, isFalse);
+    expect(posts(), hasLength(2));
+  });
+
+  test('отклонённая партия не отправляется по кругу', () async {
+    final cubit = LeaderboardCubit(api());
+    await cubit.rename('Анна');
+    answer = (_) => http.Response('{}', 422);
+    await cubit.finishGame(replay(20), 3000);
+    expect(cubit.state.hasUnsent, isFalse);
+    await cubit.refresh();
+    expect(posts(), hasLength(1));
+  });
+
+  test('опоздавший ответ не затирает новый', () async {
+    final slow = Completer<http.Response>();
+    final cubit = LeaderboardCubit(api());
+    answer = (_) => slow.future;
+    final first = cubit.refresh();
+    await pumpEventQueue();
+    answer = (_) => table('Новая');
+    await cubit.refresh();
+    slow.complete(table('Старая'));
+    await first;
+    expect(cubit.state.top.single.name, 'Новая');
+  });
+
+  test('имя и идентификатор переживают перезапуск', () async {
+    for (var launch = 0; launch < 2; launch++) {
+      final cubit = LeaderboardCubit(
+        api(),
+        await LeaderboardCubit.openStorage(),
+      );
+      if (launch == 0) await cubit.rename('Анна');
+      expect(cubit.state.name, 'Анна');
+      await cubit.refresh();
+      await pumpEventQueue();
+    }
+    final players = requests.map((request) => request.headers['X-Player']);
+    expect(players.toSet(), hasLength(1));
+    expect(players.first, matches(RegExp(r'^[0-9a-f]{32}$')));
+  });
+
+  testWidgets('таблица открывается кнопкой, имя сохраняет партию', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(Skin.soft.load);
+    final bloc = GameBloc(rng: Random(3));
+    addTearDown(bloc.close);
+    final cubit = LeaderboardCubit(api());
+    addTearDown(cubit.close);
+    final game = Match3Game(bloc: bloc, skins: SkinCubit(), leaderboard: cubit);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameWidget(
+          game: game,
+          overlayBuilderMap: {
+            Match3Game.leaderboardOverlay: (_, Match3Game game) =>
+                LeaderboardPanel(
+                  skin: Skin.soft,
+                  cubit: cubit,
+                  onClose: () =>
+                      game.overlays.remove(Match3Game.leaderboardOverlay),
+                ),
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    Future<void> settle() async {
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    while (!bloc.state.phase.isOver) {
+      final (a, b) = validMoves(bloc.state.grid).first;
+      bloc.add(SwapRequested(a, b));
+      do {
+        await tester.pump(const Duration(milliseconds: 16));
+      } while (bloc.state.phase == GamePhase.resolving);
+    }
+    expect(replayScore(bloc.state.replay), bloc.state.score);
+    await settle();
+
+    // Ссылка в окне итога.
+    await tester.tapAt(const Offset(200, 499));
+    await settle();
+    expect(find.text('Таблица лидеров'), findsOneWidget);
+    expect(posts(), isEmpty);
+    await tester.enterText(find.byType(TextField), 'Анна');
+    await tester.tap(find.byTooltip('Сохранить имя'));
+    await settle();
+    expect(posts(), hasLength(1));
+    expect(find.text('4100'), findsOneWidget);
+    expect(find.text('12 ходов'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('Закрыть'));
+    await settle();
+    expect(find.text('Таблица лидеров'), findsNothing);
+    expect(bloc.state.phase.isOver, isTrue);
+  });
+}

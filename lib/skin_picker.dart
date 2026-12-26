@@ -4,7 +4,7 @@ import 'package:flutter/painting.dart';
 
 import 'art.dart';
 import 'end_panel.dart';
-import 'match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 import 'skin.dart';
 
 /// Кнопка под полем: фишка нынешнего стиля и подпись.
