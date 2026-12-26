@@ -6,7 +6,6 @@ import 'art.dart';
 import 'end_panel.dart';
 import 'package:match3_rules/match3_rules.dart';
 import 'skin.dart';
-import 'skin_cubit.dart';
 
 /// Кнопка под полем: фишка нынешнего стиля и подпись.
 class SkinButton extends PositionComponent with TapCallbacks {
@@ -38,13 +37,12 @@ class SkinButton extends PositionComponent with TapCallbacks {
   void onTapUp(TapUpEvent event) => onPressed();
 }
 
-/// Окно выбора: закрытые стили видны силуэтами с условием.
+/// Окно выбора стиля.
 class SkinPicker extends PositionComponent {
-  SkinPicker(this.skin, this.progress, {required this.onSelect})
+  SkinPicker(this.skin, {required this.selected, required this.onSelect})
     : super(size: Vector2(400, 700), priority: 20);
 
-  final Skin skin;
-  final SkinState progress;
+  final Skin skin, selected;
   final void Function(Skin skin) onSelect;
 
   @override
@@ -74,10 +72,9 @@ class SkinPicker extends PositionComponent {
         _Option(
           skin,
           option,
-          progress,
+          isSelected: option == selected,
           position: Vector2(52, 246 + 64.0 * i),
           onPressed: () {
-            if (!progress.isOpen(option)) return;
             removeFromParent();
             onSelect(option);
           },
@@ -103,21 +100,18 @@ class _Shield extends PositionComponent with TapCallbacks, DragCallbacks {
 class _Option extends PositionComponent with TapCallbacks {
   _Option(
     this.skin,
-    this.option,
-    this.progress, {
+    this.option, {
+    required this.isSelected,
     required super.position,
     required this.onPressed,
   }) : super(size: Vector2(296, 64));
 
   final Skin skin, option;
-  final SkinState progress;
+  final bool isSelected;
   final VoidCallback onPressed;
-
-  bool get _isSelected => progress.skin == option;
 
   @override
   Future<void> onLoad() {
-    final open = progress.isOpen(option);
     return addAll([
       for (final (i, color) in const [
         GemColor.red,
@@ -129,34 +123,25 @@ class _Option extends PositionComponent with TapCallbacks {
           position: Vector2(28 + 34.0 * i, 32),
           size: Vector2.all(42),
           anchor: Anchor.center,
-          paint: smoothPaint()
-            ..colorFilter = open
-                ? null
-                : ColorFilter.mode(
-                    skin.windowInk.withAlpha(70),
-                    BlendMode.srcIn,
-                  ),
+          paint: smoothPaint(),
         ),
       Label(
         skin,
         option.title,
-        Vector2(126, 23),
+        Vector2(126, isSelected ? 23 : 32),
         fontSize: 14,
         color: skin.windowInk,
         bold: true,
         anchor: Anchor.centerLeft,
       ),
-      Label(
-        skin,
-        _isSelected
-            ? 'Выбран'
-            : open
-            ? 'Открыт'
-            : 'Ещё ${winsText(option.wins - progress.wins)}',
-        Vector2(126, 43),
-        color: skin.windowInk,
-        anchor: Anchor.centerLeft,
-      ),
+      if (isSelected)
+        Label(
+          skin,
+          'Выбран',
+          Vector2(126, 43),
+          color: skin.windowInk,
+          anchor: Anchor.centerLeft,
+        ),
     ]);
   }
 
@@ -165,7 +150,7 @@ class _Option extends PositionComponent with TapCallbacks {
 
   @override
   void render(Canvas canvas) {
-    if (!_isSelected) return;
+    if (!isSelected) return;
     canvas.drawRRect(
       RRect.fromRectAndRadius(size.toRect(), const Radius.circular(18)),
       Paint()..color = skin.windowInk.withAlpha(28),

@@ -58,7 +58,7 @@ Future<void> main() async {
   );
 }
 
-/// Без хранилища, например в приватном окне, игра работает, но забывает победы и имя.
+/// Без хранилища, например в приватном окне, игра работает, но забывает стиль и имя.
 Future<SharedPreferencesWithCache?> _open(
   Future<SharedPreferencesWithCache> Function() openStorage,
   GameLogger logger,

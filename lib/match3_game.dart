@@ -46,7 +46,7 @@ class Match3Game extends FlameGame {
     required this.skins,
     this.leaderboard,
     this.playSound,
-  }) : shownSkin = ValueNotifier(skins.state.skin),
+  }) : shownSkin = ValueNotifier(skins.state),
        super(camera: CameraComponent(viewport: _OpenViewport()));
 
   final GameBloc bloc;
@@ -63,9 +63,6 @@ class Match3Game extends FlameGame {
   final ValueNotifier<Skin> shownSkin;
   Skin? _loadedSkin;
   StreamSubscription<Skin>? _skinChanges;
-
-  /// Стиль, который открыла последняя победа.
-  Skin? _opened;
 
   /// Проигрывает файл из assets/audio. Без него игра беззвучна.
   final void Function(String file, double volume)? playSound;
@@ -102,10 +99,7 @@ class Match3Game extends FlameGame {
         ],
       ),
     );
-    _skinChanges = skins.stream
-        .map((state) => state.skin)
-        .distinct()
-        .listen(_prepare);
+    _skinChanges = skins.stream.listen(_prepare);
   }
 
   @override
@@ -116,7 +110,7 @@ class Match3Game extends FlameGame {
 
   Future<void> _prepare(Skin skin) async {
     await skin.load();
-    if (skins.state.skin == skin) _loadedSkin = skin;
+    if (skins.state == skin) _loadedSkin = skin;
   }
 
   @override
@@ -221,7 +215,7 @@ class Match3Game extends FlameGame {
   }
 
   void _openPicker() => world.add(
-    SkinPicker(shownSkin.value, skins.state, onSelect: skins.select),
+    SkinPicker(shownSkin.value, selected: skins.state, onSelect: skins.select),
   );
 
   void _openLeaderboard() {
@@ -297,7 +291,6 @@ class Match3Game extends FlameGame {
   void _finish(GameState state) {
     final won = state.phase == GamePhase.won;
     _play(won ? 'win' : 'lose');
-    _opened = won ? skins.addWin() : null;
     leaderboard?.finishGame(state.replay, state.score);
     _showEnd(state);
   }
@@ -308,14 +301,8 @@ class Match3Game extends FlameGame {
       EndPanel(
         shownSkin.value,
         state,
-        skins.state,
-        opened: _opened,
         onRestart: restart,
         onLeaderboard: leaderboard == null ? null : _openLeaderboard,
-        onTryOn: (skin) {
-          skins.select(skin);
-          restart();
-        },
       ),
     );
   }

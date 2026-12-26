@@ -10,44 +10,19 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
   });
 
-  test('каждый стиль открывается ровно один раз на своём пороге', () {
-    final cubit = SkinCubit();
-    expect(Skin.values.where(cubit.state.isOpen), [Skin.soft]);
-    expect(
-      [for (var i = 0; i < 8; i++) cubit.addWin()],
-      [Skin.glass, null, Skin.flat, null, null, Skin.paper, null, null],
-    );
-    expect(cubit.state.next, isNull);
+  test('без сохранённого выбора включается мягкое 3D', () async {
+    expect(SkinCubit().state, Skin.soft);
+    expect(SkinCubit(await SkinCubit.openStorage()).state, Skin.soft);
   });
 
-  test('закрытый стиль нельзя выбрать', () {
-    final cubit = SkinCubit()
-      ..addWin()
-      ..select(Skin.paper);
-    expect(cubit.state.skin, Skin.soft);
-    cubit.select(Skin.glass);
-    expect(cubit.state.skin, Skin.glass);
-  });
-
-  test('победы и стиль переживают перезапуск', () async {
-    SkinCubit(await SkinCubit.openStorage())
-      ..addWin()
-      ..addWin()
-      ..select(Skin.glass);
-    await pumpEventQueue();
-    final restored = SkinCubit(await SkinCubit.openStorage());
-    expect(restored.state.wins, 2);
-    expect(restored.state.skin, Skin.glass);
-  });
-
-  test('слово «победа» склоняется', () {
-    expect([1, 2, 5, 11, 21, 22].map(winsText), [
-      '1 победа',
-      '2 победы',
-      '5 побед',
-      '11 побед',
-      '21 победа',
-      '22 победы',
-    ]);
-  });
+  test(
+    'любой стиль можно выбрать сразу, и выбор переживает перезапуск',
+    () async {
+      for (final skin in Skin.values) {
+        SkinCubit(await SkinCubit.openStorage()).select(skin);
+        await pumpEventQueue();
+        expect(SkinCubit(await SkinCubit.openStorage()).state, skin);
+      }
+    },
+  );
 }

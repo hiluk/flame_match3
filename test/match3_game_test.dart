@@ -150,7 +150,7 @@ void main() {
     );
     final bloc = GameBloc(rng: Random(6));
     addTearDown(bloc.close);
-    final skins = SkinCubit()..addWin();
+    final skins = SkinCubit();
     addTearDown(skins.close);
     final game = Match3Game(bloc: bloc, skins: skins);
     await tester.pumpWidget(GameWidget(game: game));
@@ -196,7 +196,7 @@ void main() {
     expect(game.shownSkin.value, Skin.soft);
   });
 
-  testWidgets('в окне выбора закрытый стиль не нажимается', (tester) async {
+  testWidgets('в окне выбора нажимается любой стиль', (tester) async {
     tester.view.physicalSize = const Size(400, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -205,7 +205,7 @@ void main() {
     );
     final bloc = GameBloc(rng: Random(7));
     addTearDown(bloc.close);
-    final skins = SkinCubit()..addWin();
+    final skins = SkinCubit();
     addTearDown(skins.close);
     final game = Match3Game(bloc: bloc, skins: skins);
     await tester.pumpWidget(GameWidget(game: game));
@@ -222,16 +222,16 @@ void main() {
 
     await tap(60, 666);
     expect(isOpen(), isTrue);
-    // Строки идут по порядку стилей: третья закрыта, вторая открыта.
-    await tap(200, 400);
-    expect(isOpen(), isTrue);
-    expect(skins.state.skin, Skin.soft);
     // Под окном поле, свайп до него не доходит.
     await tester.dragFrom(const Offset(200, 250), const Offset(52, 0));
     expect(bloc.state.turn, isNull);
-    await tap(200, 340);
-    expect(isOpen(), isFalse);
-    expect(game.shownSkin.value, Skin.glass);
+    // Строки идут по порядку стилей.
+    for (final skin in Skin.values.reversed) {
+      if (!isOpen()) await tap(60, 666);
+      await tap(200, 278 + 64.0 * skin.index);
+      expect(isOpen(), isFalse);
+      expect(game.shownSkin.value, skin);
+    }
   });
 
   test('обычный ход не получает яркого отклика', () {
