@@ -104,6 +104,18 @@ void main() {
     expect(posts(), hasLength(1));
   });
 
+  test('сервер с другими правилами не стирает рекорд', () async {
+    final cubit = LeaderboardCubit(api(), storage);
+    await cubit.rename('Анна');
+    answer = (_) => http.Response('{}', 409);
+    await finish(cubit, replay(20), 3000);
+    expect(cubit.state.status, LeaderboardStatus.failed);
+    expect(storage.best?.score, 3000);
+    answer = (_) => table();
+    await cubit.refresh();
+    expect(posts(), hasLength(2));
+  });
+
   test('негодное имя не принимается, а ошибка 400 не стирает партию', () async {
     final cubit = LeaderboardCubit(api(), storage);
     await finish(cubit, replay(20), 3000);
