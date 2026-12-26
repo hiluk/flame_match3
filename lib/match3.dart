@@ -35,6 +35,9 @@ class Gem {
   final Bonus? bonus;
 }
 
+/// Сработавший бонус: где стоял, что очистил и какого он цвета.
+typedef Shot = ({Cell cell, Bonus bonus, GemColor color});
+
 /// Одно звено каскада: что исчезло, что появилось и поле после падения.
 class CascadeStep {
   CascadeStep({
@@ -45,6 +48,8 @@ class CascadeStep {
     required this.score,
     required this.charge,
     this.effect,
+    this.shots = const [],
+    this.blast,
   });
 
   final List<Gem> removed;
@@ -67,6 +72,12 @@ class CascadeStep {
 
   /// Эффект шкалы, вызвавший это звено.
   final ChargeEffect? effect;
+
+  /// Бонусы, сработавшие в этом звене.
+  final List<Shot> shots;
+
+  /// Середина взрыва 3×3, если его вызвала шкала.
+  final Cell? blast;
 }
 
 class Match3 {
@@ -100,7 +111,7 @@ class Match3 {
     if (status != GameStatus.playing || distance != 1) return const [];
     _exchange(_grid, a, b);
     final combo = _combo(a, b);
-    if (combo.isEmpty && findRuns(_grid).isEmpty) {
+    if (combo.cells.isEmpty && findRuns(_grid).isEmpty) {
       _exchange(_grid, a, b);
       return const [];
     }
@@ -110,8 +121,9 @@ class Match3 {
         findRuns(_grid),
         chain: 1,
         swapped: {a, b},
-        extra: combo,
-        spent: combo.isEmpty ? const {} : {a, b},
+        extra: combo.cells,
+        spent: combo.cells.isEmpty ? const {} : {a, b},
+        shots: combo.shots,
       ),
     ];
     var chain = 1;
@@ -166,26 +178,47 @@ class Match3 {
     );
   }
 
-  /// Клетки, которые очищает обмен бонусных фишек, уже стоящих на новых местах.
-  /// Пусто, если комбинации нет.
-  Set<Cell> _combo(Cell a, Cell b) {
+  /// Клетки, которые очищает обмен бонусных фишек, уже стоящих на новых местах,
+  /// и бонусы, которые для этого срабатывают. Пусто, если комбинации нет.
+  ({Set<Cell> cells, List<Shot> shots}) _combo(Cell a, Cell b) {
     final first = _at(a), second = _at(b);
-    if (!isCombo(first, second)) return const {};
-    final colorBombs = [first, second].where((gem) => gem.bonus == Bonus.color);
-    if (colorBombs.length == 2) return {for (final cell in _cells) cell};
-    if (colorBombs.isEmpty) return {..._row(b.row), ..._column(b.col)};
+    if (!isCombo(first, second)) return (cells: const {}, shots: const []);
+    final bombs = [
+      for (final cell in [a, b])
+        if (_at(cell).bonus == Bonus.color) _shot(cell, Bonus.color),
+    ];
+    if (bombs.length == 2) {
+      return (cells: {for (final cell in _cells) cell}, shots: bombs);
+    }
+    if (bombs.isEmpty) {
+      return (
+        cells: {..._row(b.row), ..._column(b.col)},
+        shots: [_shot(b, Bonus.row), _shot(b, Bonus.column)],
+      );
+    }
     // Бомба убирает цвет соседа, а его линия повторяется в каждой такой фишке.
     final other = first.bonus == Bonus.color ? second : first;
-    return {
-      a,
-      b,
-      for (final cell in _ofColor(other.color)) ...[
-        cell,
-        if (other.bonus == Bonus.row) ..._row(cell.row),
-        if (other.bonus == Bonus.column) ..._column(cell.col),
+    final targets = _ofColor(other.color).toList();
+    return (
+      cells: {
+        a,
+        b,
+        for (final cell in targets) ...[
+          cell,
+          if (other.bonus == Bonus.row) ..._row(cell.row),
+          if (other.bonus == Bonus.column) ..._column(cell.col),
+        ],
+      },
+      shots: [
+        ...bombs,
+        if (other.bonus case final line?)
+          for (final cell in targets) _shot(cell, line),
       ],
-    };
+    );
   }
+
+  Shot _shot(Cell cell, Bonus bonus) =>
+      (cell: cell, bonus: bonus, color: _at(cell).color);
 
   CascadeStep _discharge(ChargeEffect effect, {required int chain}) {
     switch (effect) {
@@ -196,6 +229,7 @@ class Match3 {
           const [],
           chain: chain,
           effect: effect,
+          blast: (row: row, col: col),
           extra: {
             for (var i = -1; i <= 1; i++)
               for (var j = -1; j <= 1; j++) (row: row + i, col: col + j),
@@ -239,14 +273,16 @@ class Match3 {
   }
 
   /// Убирает ряды [runs] и клетки [extra]. Бонусы в клетках [spent] уже
-  /// сработали в комбинации и второй раз не запускаются.
+  /// сработали в комбинации [shots] и второй раз не запускаются.
   CascadeStep _clear(
     List<List<Cell>> runs, {
     required int chain,
     Set<Cell> swapped = const {},
     Set<Cell> extra = const {},
     Set<Cell> spent = const {},
+    List<Shot> shots = const [],
     ChargeEffect? effect,
+    Cell? blast,
   }) {
     final created = <Gem, Cell>{};
     for (final run in runs.where((run) => run.length >= 4)) {
@@ -266,11 +302,14 @@ class Match3 {
 
     // Бонус может задеть другой бонус, поэтому обходим очередью.
     final cleared = <Cell>{};
+    final fired = [...shots];
     final queue = [for (final run in runs) ...run, ...extra];
     while (queue.isNotEmpty) {
       final cell = queue.removeLast();
       if (!cleared.add(cell) || spent.contains(cell)) continue;
-      switch (_at(cell).bonus) {
+      final bonus = _at(cell).bonus;
+      if (bonus != null) fired.add(_shot(cell, bonus));
+      switch (bonus) {
         case Bonus.row:
           queue.addAll(_row(cell.row));
         case Bonus.column:
@@ -293,6 +332,8 @@ class Match3 {
       score: score,
       charge: charge,
       effect: effect,
+      shots: fired,
+      blast: blast,
     );
   }
 
