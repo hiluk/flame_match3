@@ -1,5 +1,9 @@
 import 'dart:math';
 
+/// Версия правил. Увеличивается с каждым изменением, от которого записанная
+/// партия переигрывается иначе: по ней сервер отличает старую партию от поддельной.
+const rulesVersion = 1;
+
 const boardSize = 7;
 const movesPerGame = 20;
 const goalScore = 4000;

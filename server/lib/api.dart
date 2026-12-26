@@ -114,10 +114,18 @@ class Api {
     } on FormatException {
       throw const _BadRequest('Нужен JSON');
     }
-    if (body case {'name': final String rawName}) {
+    if (body
+        case {'name': final String rawName} &&
+            final Map<Object?, Object?> body) {
       final name = playerName(rawName);
       if (name == null) {
         throw const _BadRequest('Имя — от 1 до $maxNameLength знаков');
+      }
+      if (!hasSameRules(body)) {
+        throw const _BadRequest(
+          'У сервера другая версия правил',
+          HttpStatus.conflict,
+        );
       }
       final replay = replayFromJson(body);
       if (replay == null) throw const _BadRequest('Неверная запись партии');

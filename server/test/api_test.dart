@@ -108,6 +108,12 @@ void main() {
     );
   });
 
+  test('партия без версии правил считается сыгранной по первой', () async {
+    final json = body(play(1))..remove('rules');
+    final (status, _, _) = await send('POST', json: json, player: anna);
+    expect(status, rulesVersion == 1 ? 200 : 409);
+  });
+
   test('имя меняется и без нового рекорда', () async {
     final replay = play(1);
     await send('POST', json: body(replay), player: anna);
@@ -168,6 +174,7 @@ void main() {
           'moves': List.filled(21, [0, 0, 0, 1]),
         },
       ),
+      (409, {...body(replay), 'rules': rulesVersion + 1}),
       (400, {...body(replay), 'seed': -1}),
       (400, body(replay, name: ' \u200b ')),
       (400, body(replay, name: 'я' * 17)),

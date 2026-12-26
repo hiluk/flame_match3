@@ -13,6 +13,23 @@ List<List<Gem>> stuckGrid() => [
 ];
 
 void main() {
+  test('изменение правил требует новой версии', () {
+    var hash = 0;
+    for (var seed = 0; seed < 50; seed++) {
+      final game = Match3(Random(seed));
+      while (game.status == GameStatus.playing) {
+        final (a, b) = validMoves(game.grid).last;
+        game.swap(a, b);
+      }
+      hash = (hash * 31 + game.score + game.movesLeft) % 1000003;
+    }
+    expect(
+      (rulesVersion, hash),
+      (1, 152068),
+      reason: 'Увеличьте rulesVersion и запишите новую пару',
+    );
+  });
+
   test('новое поле без готовых рядов и с доступным ходом', () {
     for (var seed = 0; seed < 200; seed++) {
       final grid = Match3(Random(seed)).grid;

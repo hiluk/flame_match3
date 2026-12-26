@@ -32,11 +32,16 @@ int compareResults(Result a, Result b) {
 
 /// Обмен записан как `[строка, столбец, строка, столбец]`.
 Map<String, Object> replayToJson(Replay replay) => {
+  'rules': rulesVersion,
   'seed': replay.seed,
   'moves': [
     for (final (from, to) in replay.moves) [from.row, from.col, to.row, to.col],
   ],
 };
+
+/// Сыграна ли партия по этим же правилам. До появления версии она была первой.
+bool hasSameRules(Map<Object?, Object?> json) =>
+    (json['rules'] ?? 1) == rulesVersion;
 
 /// Null, если запись испорчена. Сами обмены проверяет [replayScore].
 Replay? replayFromJson(Object? json) {
