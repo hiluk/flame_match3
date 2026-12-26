@@ -36,12 +36,12 @@ Future<void> main() async {
   );
 }
 
-/// Без хранилища, например в приватном окне, игра работает, но забывает победы.
+/// Без хранилища, например в приватном окне, игра работает, но забывает стиль.
 Future<SharedPreferencesWithCache?> _openStorage(GameLogger logger) async {
   try {
     return await SkinCubit.openStorage();
   } catch (error) {
-    logger.log('Победы не сохранятся: $error');
+    logger.log('Стиль не сохранится: $error');
     return null;
   }
 }
