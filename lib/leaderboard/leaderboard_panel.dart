@@ -1,6 +1,8 @@
 import 'package:flame/flame.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:match3_rules/leaderboard_rules.dart';
 
 import '../skins/skin.dart';
 import 'leaderboard_api.dart';
@@ -318,7 +320,7 @@ class _Window extends StatelessWidget {
   );
 }
 
-/// Хранит набранное имя. Пока оно пустое, submit в [builder] равен null.
+/// Хранит набранное имя. Пока оно не годится, submit в [builder] равен null.
 class _NameForm extends StatefulWidget {
   const _NameForm({
     super.key,
@@ -350,7 +352,7 @@ class _NameFormState extends State<_NameForm> {
     valueListenable: _controller,
     builder: (_, value, _) => widget.builder(
       _controller,
-      value.text.trim().isEmpty ? null : () => widget.onSubmit(value.text),
+      playerName(value.text) == null ? null : () => widget.onSubmit(value.text),
     ),
   );
 }
@@ -380,14 +382,13 @@ class _NameField extends StatelessWidget {
     return TextField(
       controller: controller,
       autofocus: autofocus,
-      maxLength: maxNameLength,
+      inputFormatters: [TextInputFormatter.withFunction(_fitName)],
       style: style,
       cursorColor: ink,
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => onSubmit?.call(),
       decoration: InputDecoration(
         isDense: true,
-        counterText: '',
         hintText: 'Ваше имя',
         hintStyle: style.copyWith(color: ink.withAlpha(160)),
         enabledBorder: line,
@@ -398,6 +399,20 @@ class _NameField extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Обрезает лишнее по целым знакам, чтобы не разорвать эмодзи.
+TextEditingValue _fitName(TextEditingValue _, TextEditingValue value) {
+  // Пока набирается составной знак, править текст нельзя.
+  if (value.isComposingRangeValid || !isNameTooLong(value.text)) return value;
+  var text = value.text.characters;
+  while (isNameTooLong(text.string)) {
+    text = text.skipLast(1);
+  }
+  return TextEditingValue(
+    text: text.string,
+    selection: TextSelection.collapsed(offset: text.string.length),
+  );
 }
 
 /// Слово «ход» в нужной форме. Ходов в партии не больше двадцати.
