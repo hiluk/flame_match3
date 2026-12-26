@@ -7,10 +7,11 @@ import 'package:flutter/painting.dart';
 
 import 'art.dart';
 import 'match3.dart';
+import 'skin.dart';
 
 /// Две ракеты разлетаются от [cell] к краям поля и оставляют луч.
 /// Координаты отсчитываются от угла поля.
-List<Component> lineShot(Cell cell, Bonus bonus, GemColor color) {
+List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
   const board = cellSize * boardSize;
   final horizontal = bonus == Bonus.row;
   final center = Vector2(
@@ -25,7 +26,7 @@ List<Component> lineShot(Cell cell, Bonus bonus, GemColor color) {
     // На картинках ракеты смотрят вправо и вверх, обратная — отражение.
     final flipped = horizontal ? !forward : forward;
     return SpriteComponent(
-      sprite: gemSprite(color, bonus),
+      sprite: skin.flight(color, bonus),
       position: center.clone(),
       size: Vector2.all(gemTile),
       scale: !flipped
@@ -50,6 +51,7 @@ List<Component> lineShot(Cell cell, Bonus bonus, GemColor color) {
     rocket(forward: true),
     rocket(forward: false),
     Picture(
+        skin,
         'beam',
         position: horizontal
             ? Vector2(board / 2, center.y)
