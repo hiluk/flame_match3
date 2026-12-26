@@ -1,5 +1,5 @@
 name: flame_match3
-description: "Match-3 prototype built with Flutter and Flame."
+description: "Match-3 game built with Flutter and Flame."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
