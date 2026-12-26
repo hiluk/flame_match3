@@ -157,8 +157,6 @@ class LeaderboardPanel extends StatelessWidget {
   );
 }
 
-/// Спрашивает имя до первой партии. Без имени тоже можно играть: результат
-/// подождёт, пока игрок не назовёт себя в таблице.
 class NamePanel extends StatelessWidget {
   const NamePanel({
     super.key,

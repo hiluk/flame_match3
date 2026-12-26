@@ -169,8 +169,7 @@ void main() {
     );
   });
 
-  /// Игра с таблицей лидеров на экране 400×700.
-  Future<(GameBloc, LeaderboardCubit)> open(WidgetTester tester) async {
+  Future<(GameBloc, LeaderboardCubit)> openGame(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -202,7 +201,7 @@ void main() {
   }
 
   testWidgets('без имени можно играть, а назвать себя позже', (tester) async {
-    final (bloc, cubit) = await open(tester);
+    final (bloc, cubit) = await openGame(tester);
     await tester.tap(find.text('Играть без имени'));
     await settle(tester);
     expect(find.text('Как вас зовут?'), findsNothing);
@@ -231,10 +230,9 @@ void main() {
   testWidgets('имя спрашивается до партии, и результат уходит сам', (
     tester,
   ) async {
-    final (bloc, _) = await open(tester);
+    final (bloc, _) = await openGame(tester);
 
     expect(find.text('Как вас зовут?'), findsOneWidget);
-    // «Начать» ждёт имени, и поле под окном не играется.
     await tester.tapAt(const Offset(200, 100));
     await tester.tap(find.text('Начать'));
     await tester.dragFrom(const Offset(44, 540), const Offset(52, 0));
