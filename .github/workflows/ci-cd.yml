@@ -21,12 +21,14 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       # Анализатор проверяет и вложенные пакеты, им нужны свои зависимости.
-      - run: dart pub get -C packages/match3_rules && dart pub get -C server --enforce-lockfile
+      - run: dart pub get -C packages/match3_rules && dart pub get -C packages/slot_rules && dart pub get -C server --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test tool packages server
       - run: flutter analyze
       - run: flutter test
       - run: dart test
         working-directory: packages/match3_rules
+      - run: dart test
+        working-directory: packages/slot_rules
       - run: dart test
         working-directory: server
       # Игра и таблица лидеров живут на одном адресе.
