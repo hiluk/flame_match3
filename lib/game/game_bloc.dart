@@ -207,6 +207,9 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       .where((result) => result != null)
       .cast<Result>();
 
+  /// Звёзды открытых ранее уровней по порядку.
+  List<int> get stars => _storage.stars;
+
   static int _newSeed(Random rng) => rng.nextInt(1 << 31);
 
   static Match3 _newModel(int? level, int seed) =>
