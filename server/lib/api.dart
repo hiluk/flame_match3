@@ -2,17 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:match3_rules/leaderboard_rules.dart';
 import 'package:match3_rules/match3_rules.dart';
 
 import 'leaderboard.dart';
 
 const _maxBody = 4096;
-const maxNameLength = 16;
 
 final _playerId = RegExp(r'^[0-9a-f]{32}$');
-
-/// Управляющие и невидимые символы: с ними имя ломает строку таблицы.
-final _hidden = RegExp(r'[\p{C}\p{Zl}\p{Zp}]', unicode: true);
 
 class _BadRequest implements Exception {
   const _BadRequest(this.message, [this.status = HttpStatus.badRequest]);
@@ -117,31 +114,17 @@ class Api {
     } on FormatException {
       throw const _BadRequest('Нужен JSON');
     }
-    if (body case {
-      'name': final String rawName,
-      'seed': final int seed,
-      'moves': final List<Object?> moves,
-    } when seed >= 0 && seed < 1 << 31 && moves.length <= movesPerGame) {
-      final name = rawName.replaceAll(_hidden, '').trim();
-      if (name.isEmpty || name.runes.length > maxNameLength) {
+    if (body case {'name': final String rawName}) {
+      final name = playerName(rawName);
+      if (name == null) {
         throw const _BadRequest('Имя — от 1 до $maxNameLength знаков');
       }
-      return (
-        name,
-        (seed: seed, moves: [for (final move in moves) _move(move)]),
-      );
+      final replay = replayFromJson(body);
+      if (replay == null) throw const _BadRequest('Неверная запись партии');
+      return (name, replay);
     }
     throw const _BadRequest('Нужны name, seed и moves');
   }
-
-  /// Обмен записан как `[строка, столбец, строка, столбец]`.
-  Move _move(Object? json) => switch (json) {
-    [final int row, final int col, final int toRow, final int toCol] => (
-      (row: row, col: col),
-      (row: toRow, col: toCol),
-    ),
-    _ => throw const _BadRequest('Неверный обмен'),
-  };
 
   void _send(HttpResponse response, {String? player}) => _write(response, {
     'top': [

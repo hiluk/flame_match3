@@ -3,7 +3,6 @@ import 'package:flame/flame.dart';
 import 'package:flame/text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-
 import 'package:match3_rules/match3_rules.dart';
 
 const _pictures = [

@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:match3_rules/leaderboard_rules.dart';
 import 'package:match3_rules/match3_rules.dart';
 
 /// Строка таблицы лидеров.
 typedef Leader = ({int rank, String name, int score, int moves, bool isYou});
 
-/// Сервер не принял партию: повторять отправку бесполезно.
+/// Сервер не смог переиграть партию: повторять отправку бесполезно.
 class ResultRejected implements Exception {
   const ResultRejected(this.body);
 
@@ -40,21 +41,14 @@ class LeaderboardApi {
         .post(
           url,
           headers: {'X-Player': player, 'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'name': name,
-            'seed': replay.seed,
-            'moves': [
-              for (final (from, to) in replay.moves)
-                [from.row, from.col, to.row, to.col],
-            ],
-          }),
+          body: jsonEncode({'name': name, ...replayToJson(replay)}),
         )
         .timeout(_timeout),
   );
 
   List<Leader> _read(http.Response response) {
     final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-    if (response.statusCode case 400 || 422) throw ResultRejected(body);
+    if (response.statusCode == 422) throw ResultRejected(body);
     if (response.statusCode != 200) {
       throw http.ClientException('Ответ ${response.statusCode}', url);
     }

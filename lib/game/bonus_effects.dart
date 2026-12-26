@@ -4,20 +4,17 @@ import 'package:flame/components.dart';
 import 'package:flame/effects.dart';
 import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
-
-import 'art.dart';
 import 'package:match3_rules/match3_rules.dart';
-import 'skin.dart';
+
+import '../skins/skin.dart';
+import '../ui/art.dart';
+import 'board_geometry.dart';
 
 /// Две ракеты разлетаются от [cell] к краям поля и оставляют луч.
 /// Координаты отсчитываются от угла поля.
 List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
-  const board = cellSize * boardSize;
   final horizontal = bonus == Bonus.row;
-  final center = Vector2(
-    (cell.col + 0.5) * cellSize,
-    (cell.row + 0.5) * cellSize,
-  );
+  final center = cellCenter(cell.row, cell.col);
   final index = horizontal ? cell.col : cell.row;
 
   Component rocket({required bool forward}) {
@@ -54,9 +51,9 @@ List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
         skin,
         'beam',
         position: horizontal
-            ? Vector2(board / 2, center.y)
-            : Vector2(center.x, board / 2),
-        size: Vector2(board, cellSize),
+            ? Vector2(boardSide / 2, center.y)
+            : Vector2(center.x, boardSide / 2),
+        size: Vector2(boardSide, cellSize),
         anchor: Anchor.center,
         priority: 2,
       )

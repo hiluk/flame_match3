@@ -1,11 +1,11 @@
 import 'package:flame/components.dart';
-import 'package:flame/events.dart';
 import 'package:flutter/foundation.dart';
-
-import 'art.dart';
-import 'game_bloc.dart';
 import 'package:match3_rules/match3_rules.dart';
-import 'skin.dart';
+
+import '../skins/skin.dart';
+import '../ui/art.dart';
+import '../ui/texts.dart';
+import 'game_bloc.dart';
 
 /// Окно итога.
 class EndPanel extends PositionComponent {
@@ -70,7 +70,8 @@ class EndPanel extends PositionComponent {
         15,
       ),
       _line(
-        isRecord ? 'Новый рекорд: $best' : 'Лучший результат: $best',
+        '${isRecord ? 'Новый рекорд' : 'Лучший результат'}: '
+        '${best!.score}, ${movesText(best.replay.moves.length)}',
         402 - lift,
         12,
       ),
@@ -93,27 +94,4 @@ class EndPanel extends PositionComponent {
     removeFromParent();
     then();
   }
-}
-
-/// Надпись-кнопка с полем для пальца.
-class TextLink extends PositionComponent with TapCallbacks {
-  TextLink(
-    this.label, {
-    required Vector2 center,
-    required this.onPressed,
-    Vector2? size,
-  }) : super(
-         position: center,
-         size: size ?? Vector2(200, 38),
-         anchor: Anchor.center,
-       );
-
-  final Label label;
-  final VoidCallback onPressed;
-
-  @override
-  Future<void> onLoad() async => add(label..position = size / 2);
-
-  @override
-  void onTapUp(TapUpEvent event) => onPressed();
 }

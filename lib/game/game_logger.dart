@@ -1,8 +1,8 @@
 import 'package:bloc/bloc.dart';
 import 'package:flutter/foundation.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 import 'game_bloc.dart';
-import 'package:match3_rules/match3_rules.dart';
 
 /// Пишет ход партии: обмены, звенья каскада, очки, заряд и итог.
 /// Ход попадает в лог целиком в момент обмена, до анимаций.

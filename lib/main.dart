@@ -2,16 +2,16 @@ import 'package:bloc/bloc.dart';
 import 'package:flame/game.dart';
 import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import 'art.dart';
-import 'game_bloc.dart';
-import 'game_logger.dart';
-import 'leaderboard_api.dart';
-import 'leaderboard_cubit.dart';
-import 'leaderboard_panel.dart';
-import 'match3_game.dart';
-import 'skin_cubit.dart';
+import 'game/game_bloc.dart';
+import 'game/game_logger.dart';
+import 'game/match3_game.dart';
+import 'game/overlays.dart';
+import 'leaderboard/leaderboard_api.dart';
+import 'leaderboard/leaderboard_cubit.dart';
+import 'skins/skin_cubit.dart';
+import 'storage/game_storage.dart';
+import 'ui/backdrop.dart';
 
 /// Адрес таблицы лидеров, на сайте может быть относительным.
 /// Без него игра собирается без таблицы.
@@ -21,15 +21,19 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const logger = GameLogger();
   Bloc.observer = logger;
+  final storage = await _openStorage(logger);
+  final bloc = GameBloc(storage);
+  final leaderboard = _leaderboardUrl.isEmpty
+      ? null
+      : LeaderboardCubit(
+          LeaderboardApi(Uri.base.resolve(_leaderboardUrl)),
+          storage,
+        );
+  if (leaderboard != null) bloc.results.listen(leaderboard.finishGame);
   final game = Match3Game(
-    bloc: GameBloc(),
-    skins: SkinCubit(await _open(SkinCubit.openStorage, logger)),
-    leaderboard: _leaderboardUrl.isEmpty
-        ? null
-        : LeaderboardCubit(
-            LeaderboardApi(Uri.base.resolve(_leaderboardUrl)),
-            await _open(LeaderboardCubit.openStorage, logger),
-          ),
+    bloc: bloc,
+    skins: SkinCubit(storage),
+    leaderboard: leaderboard,
     // Игра не должна падать, если браузер не дал воспроизвести звук.
     playSound: (file, volume) => FlameAudio.play(file, volume: volume).ignore(),
   );
@@ -40,15 +44,9 @@ Future<void> main() async {
       debugShowCheckedModeBanner: false,
       home: GameWidget(
         game: game,
-        overlayBuilderMap: {
-          Match3Game.leaderboardOverlay: (_, Match3Game game) =>
-              LeaderboardPanel(
-                skin: game.shownSkin.value,
-                cubit: game.leaderboard!,
-                onClose: () =>
-                    game.overlays.remove(Match3Game.leaderboardOverlay),
-              ),
-        },
+        // Клавиатура нужна только полю имени, игра фокус не забирает.
+        autofocus: false,
+        overlayBuilderMap: leaderboardOverlays,
         backgroundBuilder: (_) => ValueListenableBuilder(
           valueListenable: game.shownSkin,
           builder: (_, skin, _) => Backdrop(skin),
@@ -58,15 +56,11 @@ Future<void> main() async {
   );
 }
 
-/// Без хранилища, например в приватном окне, игра работает, но забывает стиль и имя.
-Future<SharedPreferencesWithCache?> _open(
-  Future<SharedPreferencesWithCache> Function() openStorage,
-  GameLogger logger,
-) async {
+Future<GameStorage> _openStorage(GameLogger logger) async {
   try {
-    return await openStorage();
+    return await GameStorage.open();
   } catch (error) {
     logger.log('Хранилище недоступно: $error');
-    return null;
+    return GameStorage();
   }
 }
