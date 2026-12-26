@@ -59,6 +59,7 @@ class Match3Game extends FlameGame {
   final void Function(String file, double volume)? playSound;
 
   late BoardView board;
+  int? _shownLevel;
   late TextComponent _message;
 
   @override
@@ -84,8 +85,10 @@ class Match3Game extends FlameGame {
           ),
           FlameBlocListener<GameBloc, GameState>(
             listenWhen: (previous, state) =>
-                previous.phase.isOver && !state.phase.isOver,
-            onNewState: _start,
+                previous.replay.seed != state.replay.seed,
+            // У другого уровня другие цели, и сцену надо собрать заново.
+            onNewState: (state) =>
+                state.level == _shownLevel ? _start(state) : _build(),
           ),
         ],
       ),
@@ -123,6 +126,7 @@ class Match3Game extends FlameGame {
   /// Собирает сцену заново. Партия хранится в [bloc] и от этого не меняется.
   void _build() {
     final skin = shownSkin.value;
+    _shownLevel = bloc.state.level;
     world.removeAll(world.children.toList());
     board = BoardView(
       skin,
@@ -137,32 +141,19 @@ class Match3Game extends FlameGame {
       FlameBlocProvider<GameBloc, GameState>.value(
         value: bloc,
         children: [
-          Label(skin, 'Очки', Vector2(24, 47), anchor: Anchor.centerLeft),
-          HudText(
-            position: Vector2(22, 84),
-            anchor: Anchor.centerLeft,
-            textRenderer: skin.text(skin.scoreSize, bold: true),
-            label: (state) => '${state.score}',
-          ),
-          Picture(
-            skin,
-            'progress_track',
-            position: Vector2(24, 124),
-            size: Vector2(236, 14),
-          ),
-          FillBar(
-            skin,
-            'progress_fill',
-            position: Vector2(27, 127),
-            size: Vector2(230, 8),
-            value: (state) => state.score / goalScore,
-          ),
           Label(
             skin,
-            '$goalScore',
-            Vector2(260, 151),
-            anchor: Anchor.centerRight,
+            switch (bloc.state.level) {
+              final level? => 'Уровень ${level + 1}',
+              null => 'Очки',
+            },
+            Vector2(24, 47),
+            anchor: Anchor.centerLeft,
           ),
+          if (bloc.state.rules.score > 0)
+            ScoreGoal(skin, bloc.state.rules)
+          else
+            ...GoalCounter.row(skin, bloc.state.rules),
           Picture(
             skin,
             'moves',
@@ -219,7 +210,7 @@ class Match3Game extends FlameGame {
   }
 
   void _start(GameState state) {
-    board.reset(state.grid);
+    board.reset(state.grid, ice: state.ice);
     _say('Меняйте соседние фишки свайпом');
   }
 
@@ -290,13 +281,15 @@ class Match3Game extends FlameGame {
   }
 
   void _showEnd(GameState state) {
-    void restart() => bloc.add(const RestartRequested());
+    final isRecordGame = state.level == null;
     world.add(
       EndPanel(
         shownSkin.value,
         state,
-        onRestart: restart,
-        onLeaderboard: leaderboard == null ? null : _openLeaderboard,
+        onEvent: bloc.add,
+        onLeaderboard: isRecordGame && leaderboard != null
+            ? _openLeaderboard
+            : null,
       ),
     );
   }

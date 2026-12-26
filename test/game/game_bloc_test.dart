@@ -4,6 +4,7 @@ import 'package:flame_match3/game/game_bloc.dart';
 import 'package:flame_match3/storage/game_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:match3_rules/leaderboard_rules.dart';
+import 'package:match3_rules/levels.dart';
 import 'package:match3_rules/match3_rules.dart';
 
 void main() {
@@ -128,6 +129,88 @@ void main() {
     final second = await playToEnd();
     await pumpEventQueue();
     expect(results, [first.result, second.result]);
+  });
+
+  group('уровни', () {
+    late GameStorage storage;
+
+    setUp(() => storage = GameStorage());
+
+    /// Играет уровень [level], пока он не закончится исходом [phase].
+    Future<GameState> playUntil(GamePhase phase, int level) async {
+      await bloc.close();
+      bloc = GameBloc(storage, rng: Random(1), level: level);
+      var over = await playToEnd();
+      while (over.phase != phase) {
+        await send(GameStarted(level));
+        over = await playToEnd();
+      }
+      return over;
+    }
+
+    test('победа сохраняет звёзды и открывает следующий уровень', () async {
+      final over = await playUntil(GamePhase.won, 0);
+      expect(over.stars, levels[0].stars(over.movesLeft));
+      expect(storage.stars.single, greaterThanOrEqualTo(over.stars));
+      expect(over.toCollect, isEmpty);
+
+      final next = await send(GameStarted(over.nextLevel));
+      expect(next.level, 1);
+      expect(next.movesLeft, levels[1].moves);
+      expect((await send(const GameStarted(2))).level, 1, reason: 'закрыт');
+    });
+
+    test('партия уровня не попадает ни в рекорд, ни в таблицу', () async {
+      final record = (await playToEnd()).result!;
+      storage.offerBest(record);
+      final over = await playUntil(GamePhase.won, 0);
+      expect(over.result!.replay.moves.length, lessThan(movesPerGame));
+      expect(storage.best, record);
+
+      final results = <Result>[];
+      final subscription = bloc.results.listen(results.add);
+      addTearDown(subscription.cancel);
+      await send(const RestartRequested());
+      await playToEnd();
+      expect(results, isEmpty);
+      await send(const GameStarted(null));
+      final next = await playToEnd();
+      await pumpEventQueue();
+      expect(results, [next.result]);
+    });
+
+    test('после двух поражений подряд уровень можно пропустить', () async {
+      for (var level = 0; level < 8; level++) {
+        storage.saveStars(level, 1);
+      }
+      await bloc.close();
+      bloc = GameBloc(storage, rng: Random(1), level: 8);
+      expect((await playToEnd()).phase, GamePhase.lost);
+      expect(bloc.state.canSkip, isFalse);
+      await send(const LevelSkipped());
+      expect(bloc.state.level, 8);
+
+      await send(const RestartRequested());
+      expect((await playToEnd()).phase, GamePhase.lost);
+      expect(bloc.state.canSkip, isTrue);
+      expect((await send(const LevelSkipped())).level, 9);
+      expect(storage.stars.last, 0);
+    });
+
+    test('последний и уже открытый уровни не пропускаются', () async {
+      for (var level = 0; level < 9; level++) {
+        storage.saveStars(level, 1);
+      }
+      for (final level in [8, 9]) {
+        await bloc.close();
+        bloc = GameBloc(storage, rng: Random(1), level: level);
+        for (var losses = 0; losses < 2; losses++) {
+          if (losses > 0) await send(const RestartRequested());
+          expect((await playToEnd()).phase, GamePhase.lost);
+        }
+        expect(bloc.state.canSkip, isFalse);
+      }
+    });
   });
 
   test('перезапуск посреди партии не срабатывает', () async {

@@ -11,6 +11,7 @@ import '../skins/skin.dart';
 import '../ui/art.dart';
 import 'board_geometry.dart';
 import 'bonus_effects.dart';
+import 'ice_view.dart';
 
 /// Сила отклика от 0 до 5. Обычный ход её не получает: яркие эффекты
 /// заметны, пока они редкие.
@@ -28,6 +29,7 @@ class BoardView extends PositionComponent with DragCallbacks {
   final Skin skin;
   final void Function(Cell from, Cell to) onSwipe;
   final _gems = <Gem, GemView>{};
+  late final _ice = IceView(onTop: skin.fillsCell);
 
   /// Обрезает фишки, которые ещё падают из-за верхнего края.
   final _clip = ClipComponent.rectangle(size: Vector2.all(boardSide));
@@ -39,10 +41,12 @@ class BoardView extends PositionComponent with DragCallbacks {
   Future<void> onLoad() => addAll([
     // На картинке вокруг поля рамка и тень.
     Picture(skin, 'board', position: Vector2.all(-80), size: Vector2.all(524)),
+    _ice,
     _clip,
   ]);
 
-  void reset(List<List<Gem>> grid) {
+  void reset(List<List<Gem>> grid, {Map<Cell, int> ice = const {}}) {
+    _ice.show(ice);
     _clip.removeAll(_gems.values);
     _gems.clear();
     for (final (row, line) in grid.indexed) {
@@ -102,6 +106,7 @@ class BoardView extends PositionComponent with DragCallbacks {
         ),
     ]);
     _clip.removeAll(removed);
+    _ice.show(step.ice);
 
     final moves = <(GemView, Effect)>[];
     for (var col = 0; col < boardSize; col++) {
