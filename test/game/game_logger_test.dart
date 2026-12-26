@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:bloc/bloc.dart';
 import 'package:flame_match3/game/game_bloc.dart';
 import 'package:flame_match3/game/game_logger.dart';
+import 'package:flame_match3/storage/game_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:match3_rules/match3_rules.dart';
 
@@ -15,7 +16,7 @@ void main() {
     final previous = Bloc.observer;
     Bloc.observer = GameLogger(write: lines.add);
     addTearDown(() => Bloc.observer = previous);
-    bloc = GameBloc(rng: Random(3));
+    bloc = GameBloc(GameStorage(), rng: Random(3));
     addTearDown(() => bloc.close());
   });
 

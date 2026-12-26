@@ -1,13 +1,15 @@
 import 'dart:math';
 
 import 'package:flame_match3/game/game_bloc.dart';
+import 'package:flame_match3/storage/game_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:match3_rules/leaderboard_rules.dart';
 import 'package:match3_rules/match3_rules.dart';
 
 void main() {
   late GameBloc bloc;
 
-  setUp(() => bloc = GameBloc(rng: Random(3)));
+  setUp(() => bloc = GameBloc(GameStorage(), rng: Random(3)));
   tearDown(() => bloc.close());
 
   Future<GameState> send(GameEvent event) async {
@@ -88,7 +90,7 @@ void main() {
       over.phase,
       over.score >= goalScore ? GamePhase.won : GamePhase.lost,
     );
-    expect(over.best, over.score);
+    expect(over.best, over.result);
     expect(over.isRecord, isTrue);
 
     final fresh = await send(const RestartRequested());
@@ -98,19 +100,34 @@ void main() {
     expect(fresh.charge, startCharge);
     expect(fresh.turn, isNull);
     expect(fresh.isRecord, isFalse);
-    expect(fresh.best, over.score);
+    expect(fresh.best, over.result);
+    expect(fresh.result, isNull);
     expect(fresh.muted, isTrue);
   });
 
-  test('рекорд не падает после партии слабее', () async {
-    var best = 0;
+  test('рекорд считается так же, как место в таблице', () async {
+    Result? best;
     for (var game = 0; game < 5; game++) {
       final over = await playToEnd();
-      expect(over.isRecord, over.score > best);
-      best = max(best, over.score);
+      final result = over.result!;
+      final isBetter = best == null || compareResults(result, best) < 0;
+      expect(over.isRecord, isBetter);
+      if (isBetter) best = result;
       expect(over.best, best);
       await send(const RestartRequested());
     }
+  });
+
+  test('итог партии сообщается один раз', () async {
+    final results = <Result>[];
+    final subscription = bloc.results.listen(results.add);
+    addTearDown(subscription.cancel);
+    final first = await playToEnd();
+    await send(const SoundToggled());
+    await send(const RestartRequested());
+    final second = await playToEnd();
+    await pumpEventQueue();
+    expect(results, [first.result, second.result]);
   });
 
   test('перезапуск посреди партии не срабатывает', () async {

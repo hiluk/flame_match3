@@ -4,6 +4,7 @@ import 'package:match3_rules/match3_rules.dart';
 
 import '../skins/skin.dart';
 import '../ui/art.dart';
+import '../ui/texts.dart';
 import 'game_bloc.dart';
 
 /// Окно итога.
@@ -69,7 +70,8 @@ class EndPanel extends PositionComponent {
         15,
       ),
       _line(
-        isRecord ? 'Новый рекорд: $best' : 'Лучший результат: $best',
+        '${isRecord ? 'Новый рекорд' : 'Лучший результат'}: '
+        '${best!.score}, ${movesText(best.replay.moves.length)}',
         402 - lift,
         12,
       ),

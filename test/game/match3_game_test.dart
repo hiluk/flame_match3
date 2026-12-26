@@ -9,6 +9,7 @@ import 'package:flame_match3/skins/skin.dart';
 import 'package:flame_match3/skins/skin_cubit.dart';
 import 'package:flame_match3/skins/skin_picker.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flame_match3/storage/game_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:match3_rules/match3_rules.dart';
 
@@ -23,11 +24,11 @@ void main() {
 
     await tester.runAsync(Skin.soft.load);
     final sounds = <String>[];
-    final bloc = GameBloc(rng: Random(3));
+    final bloc = GameBloc(GameStorage(), rng: Random(3));
     addTearDown(bloc.close);
     final game = Match3Game(
       bloc: bloc,
-      skins: SkinCubit(),
+      skins: SkinCubit(GameStorage()),
       playSound: (file, _) => sounds.add(file),
     );
     await tester.pumpWidget(GameWidget(game: game));
@@ -63,7 +64,7 @@ void main() {
     final won = bloc.state.phase == GamePhase.won;
     expect(sounds, contains('chain_1.wav'));
     expect(sounds.last, won ? 'win.wav' : 'lose.wav');
-    expect(bloc.state.best, bloc.state.score);
+    expect(bloc.state.best, bloc.state.result);
     // Тряска возвращает поле на место.
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
@@ -80,9 +81,9 @@ void main() {
     tester,
   ) async {
     await tester.runAsync(Skin.soft.load);
-    final bloc = GameBloc(rng: Random(0));
+    final bloc = GameBloc(GameStorage(), rng: Random(0));
     addTearDown(bloc.close);
-    final game = Match3Game(bloc: bloc, skins: SkinCubit());
+    final game = Match3Game(bloc: bloc, skins: SkinCubit(GameStorage()));
     await tester.pumpWidget(GameWidget(game: game));
     await tester.pump();
     await tester.pump();
@@ -112,11 +113,11 @@ void main() {
   ) async {
     await tester.runAsync(Skin.soft.load);
     final sounds = <String>[];
-    final bloc = GameBloc(rng: Random(5));
+    final bloc = GameBloc(GameStorage(), rng: Random(5));
     addTearDown(bloc.close);
     final game = Match3Game(
       bloc: bloc,
-      skins: SkinCubit(),
+      skins: SkinCubit(GameStorage()),
       playSound: (file, _) => sounds.add(file),
     );
     await tester.pumpWidget(GameWidget(game: game));
@@ -149,9 +150,9 @@ void main() {
     await tester.runAsync(
       () => Future.wait([Skin.soft.load(), Skin.glass.load()]),
     );
-    final bloc = GameBloc(rng: Random(6));
+    final bloc = GameBloc(GameStorage(), rng: Random(6));
     addTearDown(bloc.close);
-    final skins = SkinCubit();
+    final skins = SkinCubit(GameStorage());
     addTearDown(skins.close);
     final game = Match3Game(bloc: bloc, skins: skins);
     await tester.pumpWidget(GameWidget(game: game));
@@ -204,9 +205,9 @@ void main() {
     await tester.runAsync(
       () => Future.wait([for (final skin in Skin.values) skin.load()]),
     );
-    final bloc = GameBloc(rng: Random(7));
+    final bloc = GameBloc(GameStorage(), rng: Random(7));
     addTearDown(bloc.close);
-    final skins = SkinCubit();
+    final skins = SkinCubit(GameStorage());
     addTearDown(skins.close);
     final game = Match3Game(bloc: bloc, skins: skins);
     await tester.pumpWidget(GameWidget(game: game));
