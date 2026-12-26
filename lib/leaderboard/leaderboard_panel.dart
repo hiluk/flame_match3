@@ -1,29 +1,10 @@
 import 'package:flame/flame.dart';
-import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../skins/skin.dart';
 import 'leaderboard_api.dart';
 import 'leaderboard_cubit.dart';
-import 'match3_game.dart';
-import 'skin.dart';
-
-/// Слои таблицы лидеров поверх сцены. Нарисованы виджетами, а не в сцене:
-/// здесь нужны ввод имени и прокрутка.
-final leaderboardOverlays = <String, OverlayWidgetBuilder<Match3Game>>{
-  Match3Game.leaderboardOverlay: (_, game) => LeaderboardPanel(
-    skin: game.shownSkin.value,
-    cubit: game.leaderboard!,
-    onClose: () => game.overlays.remove(Match3Game.leaderboardOverlay),
-  ),
-  Match3Game.nameOverlay: (_, game) => NamePanel(
-    skin: game.shownSkin.value,
-    onSubmit: (name) {
-      game.leaderboard!.rename(name);
-      game.overlays.remove(Match3Game.nameOverlay);
-    },
-  ),
-};
 
 class LeaderboardPanel extends StatelessWidget {
   const LeaderboardPanel({

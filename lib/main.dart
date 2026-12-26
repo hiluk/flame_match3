@@ -4,14 +4,14 @@ import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'art.dart';
-import 'game_bloc.dart';
-import 'game_logger.dart';
-import 'leaderboard_api.dart';
-import 'leaderboard_cubit.dart';
-import 'leaderboard_panel.dart';
-import 'match3_game.dart';
-import 'skin_cubit.dart';
+import 'game/game_bloc.dart';
+import 'game/game_logger.dart';
+import 'game/match3_game.dart';
+import 'game/overlays.dart';
+import 'leaderboard/leaderboard_api.dart';
+import 'leaderboard/leaderboard_cubit.dart';
+import 'skins/skin_cubit.dart';
+import 'ui/backdrop.dart';
 
 /// Адрес таблицы лидеров, на сайте может быть относительным.
 /// Без него игра собирается без таблицы.

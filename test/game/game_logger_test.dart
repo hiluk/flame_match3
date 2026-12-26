@@ -1,10 +1,10 @@
 import 'dart:math';
 
 import 'package:bloc/bloc.dart';
-import 'package:flame_match3/game_bloc.dart';
-import 'package:flame_match3/game_logger.dart';
-import 'package:match3_rules/match3_rules.dart';
+import 'package:flame_match3/game/game_bloc.dart';
+import 'package:flame_match3/game/game_logger.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 void main() {
   late List<String> lines;

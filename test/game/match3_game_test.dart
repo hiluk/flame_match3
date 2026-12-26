@@ -2,14 +2,15 @@ import 'dart:math';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
-import 'package:flame_match3/game_bloc.dart';
-import 'package:match3_rules/match3_rules.dart';
-import 'package:flame_match3/match3_game.dart';
-import 'package:flame_match3/skin.dart';
-import 'package:flame_match3/skin_cubit.dart';
-import 'package:flame_match3/skin_picker.dart';
+import 'package:flame_match3/game/board_view.dart';
+import 'package:flame_match3/game/game_bloc.dart';
+import 'package:flame_match3/game/match3_game.dart';
+import 'package:flame_match3/skins/skin.dart';
+import 'package:flame_match3/skins/skin_cubit.dart';
+import 'package:flame_match3/skins/skin_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 void main() {
   testWidgets('партию свайпами можно доиграть, фишки стоят по местам', (
