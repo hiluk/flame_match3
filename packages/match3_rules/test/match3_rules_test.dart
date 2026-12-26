@@ -23,8 +23,11 @@ void main() {
       }
       hash = (hash * 31 + game.score + game.movesLeft) % 1000003;
     }
-    // Если тест упал, увеличьте rulesVersion и запишите новую пару.
-    expect((rulesVersion, hash), (1, 152068));
+    expect(
+      (rulesVersion, hash),
+      (1, 152068),
+      reason: 'Увеличьте rulesVersion и запишите новую пару',
+    );
   });
 
   test('новое поле без готовых рядов и с доступным ходом', () {
