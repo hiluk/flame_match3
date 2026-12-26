@@ -1,6 +1,3 @@
-// Играет сама и меряет кадры: flutter run --profile -t tool/autoplay.dart
-// Каждые четыре хода меняет стиль, через минуту пишет итог в лог.
-// Рекорд не хранит и в таблицу лидеров ничего не отправляет.
 import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
@@ -15,6 +12,7 @@ import 'package:flame_match3/ui/backdrop.dart';
 import 'package:flutter/material.dart';
 import 'package:match3_rules/match3_rules.dart';
 
+const _warmUp = Duration(seconds: 3);
 const _seconds = int.fromEnvironment('SECONDS', defaultValue: 60);
 
 Future<void> main() async {
@@ -37,8 +35,7 @@ Future<void> main() async {
     ),
   );
 
-  // Первые секунды уходят на запуск, в замер они не входят.
-  await Future<void>.delayed(const Duration(seconds: 3));
+  await Future<void>.delayed(_warmUp);
   final frames = <FrameTiming>[];
   binding.addTimingsCallback(frames.addAll);
   final clock = Stopwatch()..start();
@@ -51,15 +48,14 @@ Future<void> main() async {
       if (++moves % 4 == 0) {
         skins.select(Skin.values[(skins.state.index + 1) % Skin.values.length]);
       }
-      final (from, to) = _bestMove(bloc.state.grid);
+      final (from, to) = _biggestMatch(bloc.state.grid);
       bloc.add(SwapRequested(from, to));
     }
   }
   _report(frames, clock.elapsed, binding.platformDispatcher.displays.first);
 }
 
-/// Ход, который сразу убирает больше фишек: так на экране больше эффектов.
-Move _bestMove(List<List<Gem>> grid) {
+Move _biggestMatch(List<List<Gem>> grid) {
   int gain(Move move) =>
       Match3.from(grid, Random(0)).swap(move.$1, move.$2).first.removed.length;
   return validMoves(grid).reduce((a, b) => gain(b) > gain(a) ? b : a);
