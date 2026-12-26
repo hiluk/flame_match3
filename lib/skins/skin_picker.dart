@@ -1,10 +1,9 @@
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flutter/painting.dart';
-
-import 'art.dart';
-import 'end_panel.dart';
 import 'package:match3_rules/match3_rules.dart';
+
+import '../ui/art.dart';
 import 'skin.dart';
 
 /// Кнопка под полем: фишка нынешнего стиля и подпись.

@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:bloc/bloc.dart';
-
 import 'package:match3_rules/match3_rules.dart';
 
 /// Стадия партии глазами игрока. На [resolving] сцена проигрывает ход,
