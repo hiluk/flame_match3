@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:bloc/bloc.dart';
@@ -5,6 +6,9 @@ import 'package:match3_rules/match3_rules.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'leaderboard_api.dart';
+
+/// Законченная партия и её счёт.
+typedef Result = ({Replay replay, int score});
 
 /// Столько же знаков разрешает сервер.
 const maxNameLength = 16;
@@ -16,7 +20,6 @@ class LeaderboardState {
     this.status = LeaderboardStatus.loading,
     this.top = const [],
     this.name,
-    this.hasUnsent = false,
   });
 
   final LeaderboardStatus status;
@@ -27,19 +30,14 @@ class LeaderboardState {
   /// Имя, под которым игрок согласился попасть в таблицу.
   final String? name;
 
-  /// Есть ли партия, которая ещё не дошла до сервера.
-  final bool hasUnsent;
-
   LeaderboardState copyWith({
     LeaderboardStatus? status,
     List<Leader>? top,
     String? name,
-    bool? hasUnsent,
   }) => LeaderboardState(
     status: status ?? this.status,
     top: top ?? this.top,
     name: name ?? this.name,
-    hasUnsent: hasUnsent ?? this.hasUnsent,
   );
 }
 
@@ -50,9 +48,11 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
     : _player = _storage?.getString(_playerKey) ?? _newPlayer(),
       super(LeaderboardState(name: _storage?.getString(_nameKey))) {
     _storage?.setString(_playerKey, _player).ignore();
+    _best = _unsent = _readBest(_storage);
   }
 
   static const _playerKey = 'match3.player', _nameKey = 'match3.name';
+  static const _bestKey = 'match3.best';
 
   final LeaderboardApi _api;
   final SharedPreferencesWithCache? _storage;
@@ -60,7 +60,12 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
   /// Секрет игрока: по нему сервер узнаёт, чью строку обновить.
   final String _player;
 
-  ({Replay replay, int score})? _unsent;
+  /// Лучшая партия. Хранится и после отправки: с ней уходит новое имя.
+  Result? _best;
+
+  /// Партия, которую сервер ещё не подтвердил. После запуска это снова лучшая:
+  /// повторная отправка ничего не портит.
+  Result? _unsent;
 
   /// Номер последнего запроса: ответы на прежние уже неинтересны.
   var _request = 0;
@@ -68,7 +73,7 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
   static Future<SharedPreferencesWithCache> openStorage() =>
       SharedPreferencesWithCache.create(
         cacheOptions: const SharedPreferencesWithCacheOptions(
-          allowList: {_playerKey, _nameKey},
+          allowList: {_playerKey, _nameKey, _bestKey},
         ),
       );
 
@@ -80,30 +85,41 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
     ].join();
   }
 
-  /// Запоминает законченную партию и отправляет её, если имя известно.
+  static Result? _readBest(SharedPreferencesWithCache? storage) {
+    final text = storage?.getString(_bestKey);
+    if (text == null) return null;
+    try {
+      final replay = replayFromJson(jsonDecode(text));
+      final score = replay == null ? null : replayScore(replay);
+      return score == null ? null : (replay: replay!, score: score);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Запоминает законченную партию, если она лучшая, и отправляет её,
+  /// если имя известно.
   Future<void> finishGame(Replay replay, int score) async {
-    final unsent = _unsent;
-    if (unsent == null || _isBetter(replay, score, unsent)) {
-      _unsent = (replay: replay, score: score);
-      emit(state.copyWith(hasUnsent: true));
+    final result = (replay: replay, score: score);
+    final best = _best;
+    if (best == null || _isBetter(result, best)) {
+      _best = _unsent = result;
+      _storage?.setString(_bestKey, jsonEncode(replayToJson(replay))).ignore();
     }
     if (state.name != null) await refresh();
   }
 
   /// Порядок тот же, что на сервере: меньше ходов, потом больше очков.
-  static bool _isBetter(
-    Replay replay,
-    int score,
-    ({Replay replay, int score}) than,
-  ) {
-    final fewer = than.replay.moves.length - replay.moves.length;
-    return fewer != 0 ? fewer > 0 : score > than.score;
+  static bool _isBetter(Result result, Result than) {
+    final fewer = than.replay.moves.length - result.replay.moves.length;
+    return fewer != 0 ? fewer > 0 : result.score > than.score;
   }
 
   /// Пустое имя не принимается.
   Future<void> rename(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
+    _unsent = _best;
     emit(state.copyWith(name: trimmed));
     _storage?.setString(_nameKey, trimmed).ignore();
     await refresh();
@@ -135,23 +151,18 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
     }
   }
 
-  Future<List<Leader>> _submit(
-    ({Replay replay, int score}) unsent,
-    String name,
-  ) async {
-    void forget() {
-      // Пока шёл ответ, могла закончиться партия лучше.
-      if (isClosed || _unsent != unsent) return;
-      _unsent = null;
-      emit(state.copyWith(hasUnsent: false));
-    }
-
+  Future<List<Leader>> _submit(Result result, String name) async {
     try {
-      final top = await _api.submit(_player, name, unsent.replay);
-      forget();
+      final top = await _api.submit(_player, name, result.replay);
+      // Пока шёл ответ, могли смениться и партия, и имя.
+      if (_unsent == result && state.name == name) _unsent = null;
       return top;
     } on ResultRejected {
-      forget();
+      if (_unsent == result) _unsent = null;
+      if (_best == result) {
+        _best = null;
+        _storage?.remove(_bestKey).ignore();
+      }
       rethrow;
     }
   }

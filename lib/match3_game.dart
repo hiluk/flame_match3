@@ -58,6 +58,9 @@ class Match3Game extends FlameGame {
   /// Имя слоя с таблицей лидеров поверх сцены.
   static const leaderboardOverlay = 'leaderboard';
 
+  /// Имя слоя, который спрашивает имя до первой партии.
+  static const nameOverlay = 'name';
+
   /// Стиль, в котором нарисована сцена. Отстаёт от выбранного, пока грузятся
   /// картинки и доигрывается ход.
   final ValueNotifier<Skin> shownSkin;
@@ -100,6 +103,10 @@ class Match3Game extends FlameGame {
       ),
     );
     _skinChanges = skins.stream.listen(_prepare);
+    if (leaderboard case final leaderboard?
+        when leaderboard.state.name == null) {
+      overlays.add(nameOverlay);
+    }
   }
 
   @override

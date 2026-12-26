@@ -40,15 +40,9 @@ Future<void> main() async {
       debugShowCheckedModeBanner: false,
       home: GameWidget(
         game: game,
-        overlayBuilderMap: {
-          Match3Game.leaderboardOverlay: (_, Match3Game game) =>
-              LeaderboardPanel(
-                skin: game.shownSkin.value,
-                cubit: game.leaderboard!,
-                onClose: () =>
-                    game.overlays.remove(Match3Game.leaderboardOverlay),
-              ),
-        },
+        // Клавиатура нужна только полю имени, игра фокус не забирает.
+        autofocus: false,
+        overlayBuilderMap: leaderboardOverlays,
         backgroundBuilder: (_) => ValueListenableBuilder(
           valueListenable: game.shownSkin,
           builder: (_, skin, _) => Backdrop(skin),

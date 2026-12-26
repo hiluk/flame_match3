@@ -62,7 +62,6 @@ void main() {
     await cubit.finishGame(replay(15), 3900);
     await cubit.refresh();
     expect(posts(), isEmpty);
-    expect(cubit.state.hasUnsent, isTrue);
 
     await cubit.rename('  Анна ');
     final body = jsonDecode(posts().single.body) as Map;
@@ -70,7 +69,6 @@ void main() {
     expect(body['seed'], 7);
     expect(body['moves'], List.filled(15, [0, 1, 0, 2]));
     expect(body, isNot(contains('score')));
-    expect(cubit.state.hasUnsent, isFalse);
     expect(cubit.state.top.single.name, 'Анна');
   });
 
@@ -80,12 +78,10 @@ void main() {
     answer = (_) => throw http.ClientException('нет связи');
     await cubit.finishGame(replay(20), 3000);
     expect(cubit.state.status, LeaderboardStatus.failed);
-    expect(cubit.state.hasUnsent, isTrue);
 
     answer = (_) => table();
     await cubit.refresh();
     expect(cubit.state.status, LeaderboardStatus.ready);
-    expect(cubit.state.hasUnsent, isFalse);
     expect(posts(), hasLength(2));
   });
 
@@ -94,7 +90,6 @@ void main() {
     await cubit.rename('Анна');
     answer = (_) => http.Response('{}', 422);
     await cubit.finishGame(replay(20), 3000);
-    expect(cubit.state.hasUnsent, isFalse);
     await cubit.refresh();
     expect(posts(), hasLength(1));
   });
@@ -128,7 +123,33 @@ void main() {
     expect(players.first, matches(RegExp(r'^[0-9a-f]{32}$')));
   });
 
-  testWidgets('таблица открывается кнопкой, имя сохраняет партию', (
+  test('новое имя уходит с лучшей партией и после перезапуска', () async {
+    final game = Match3(Random(5));
+    final moves = <Move>[];
+    while (game.status == GameStatus.playing) {
+      final move = validMoves(game.grid).first;
+      game.swap(move.$1, move.$2);
+      moves.add(move);
+    }
+    final cubit = LeaderboardCubit(api(), await LeaderboardCubit.openStorage());
+    await cubit.rename('Анна');
+    await cubit.finishGame((seed: 5, moves: moves), game.score);
+    await cubit.rename('Аня');
+    await pumpEventQueue();
+    final restored = LeaderboardCubit(
+      api(),
+      await LeaderboardCubit.openStorage(),
+    );
+    await restored.rename('Анюта');
+    final bodies = [for (final post in posts()) jsonDecode(post.body) as Map];
+    expect(bodies.map((body) => body['name']), ['Анна', 'Аня', 'Анюта']);
+    expect(
+      bodies.map((body) => jsonEncode(body['moves'])).toSet(),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('имя спрашивается до партии, и результат уходит сам', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(400, 700);
@@ -142,18 +163,7 @@ void main() {
     final game = Match3Game(bloc: bloc, skins: SkinCubit(), leaderboard: cubit);
     await tester.pumpWidget(
       MaterialApp(
-        home: GameWidget(
-          game: game,
-          overlayBuilderMap: {
-            Match3Game.leaderboardOverlay: (_, Match3Game game) =>
-                LeaderboardPanel(
-                  skin: Skin.soft,
-                  cubit: cubit,
-                  onClose: () =>
-                      game.overlays.remove(Match3Game.leaderboardOverlay),
-                ),
-          },
-        ),
+        home: GameWidget(game: game, overlayBuilderMap: leaderboardOverlays),
       ),
     );
     await tester.pump();
@@ -163,6 +173,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
     }
+
+    expect(find.text('Как вас зовут?'), findsOneWidget);
+    // Без имени окно не закрыть, и поле под ним не играется.
+    await tester.tapAt(const Offset(200, 100));
+    await tester.tap(find.text('Начать'));
+    await tester.dragFrom(const Offset(44, 540), const Offset(52, 0));
+    await settle();
+    expect(find.text('Как вас зовут?'), findsOneWidget);
+    expect(bloc.state.turn, isNull);
+    await tester.enterText(find.byType(TextField), 'Анна');
+    await tester.pump();
+    await tester.tap(find.text('Начать'));
+    await settle();
+    expect(find.text('Как вас зовут?'), findsNothing);
+    expect(posts(), isEmpty);
 
     while (!bloc.state.phase.isOver) {
       final (a, b) = validMoves(bloc.state.grid).first;
@@ -174,17 +199,19 @@ void main() {
     expect(replayScore(bloc.state.replay), bloc.state.score);
     await settle();
 
-    // Ссылка в окне итога.
+    expect(jsonDecode(posts().single.body)['name'], 'Анна');
+
+    // Ссылка в окне итога. Имя можно сменить в таблице.
     await tester.tapAt(const Offset(200, 499));
     await settle();
     expect(find.text('Таблица лидеров'), findsOneWidget);
-    expect(posts(), isEmpty);
-    await tester.enterText(find.byType(TextField), 'Анна');
-    await tester.tap(find.byTooltip('Сохранить имя'));
-    await settle();
-    expect(posts(), hasLength(1));
     expect(find.text('4100'), findsOneWidget);
     expect(find.text('12 ходов'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Аня');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Сохранить имя'));
+    await settle();
+    expect(jsonDecode(posts().last.body)['name'], 'Аня');
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byTooltip('Закрыть'));
