@@ -57,7 +57,7 @@
   но начать можно и без него: лучший результат подождёт. С именем он уходит в таблицу
   сам. Назвать себя и сменить имя можно в самой таблице.
 
-На iOS и Android игра пока не запускалась.
+На Android игра проверена в эмуляторе, на iOS пока не запускалась.
 
 ## Как сделана: AI-конвейер
 
@@ -116,6 +116,15 @@ flutter run -d chrome --web-port 8082 \
 
 Без `LEADERBOARD_URL` игра собирается без таблицы.
 
+Для Android:
+
+```bash
+flutter build apk --release --target-platform android-arm64 \
+  --dart-define=LEADERBOARD_URL=https://flame-match3.duckdns.org:9443/api/scores
+```
+
+Ключ подписи берётся из `android/key.properties`, без него сборка подписана отладочным.
+
 ## Ветки и релиз
 
 - `dev` — общая ветка разработки. От неё создаются `feature/*` и `fix/*`,
@@ -124,6 +133,9 @@ flutter run -d chrome --web-port 8082 \
   вливается merge-коммитом, чтобы истории веток не расходились.
 - После слияния в `main` сборка снова проходит проверки и публикуется
   после ручного подтверждения. Из `dev` ничего не публикуется.
+- APK собирается на каждый pull request. После слияния в `main` он публикуется в GitHub
+  Releases, тоже после подтверждения. Для этого нужны секреты `ANDROID_KEYSTORE_BASE64`
+  и `ANDROID_KEYSTORE_PASSWORD` (имя ключа — `release`) и переменная `ANDROID_RELEASE=true`.
 
 ## Устройство
 
