@@ -1,0 +1,22 @@
+[Unit]
+Description=Таблица лидеров Flame Match-3
+After=network.target
+
+[Service]
+ExecStart=/opt/match3/server
+Environment=PORT=8081
+Environment=DB_PATH=/var/lib/match3/leaderboard.db
+Environment=ALLOWED_ORIGINS=https://hiluk.github.io
+# Отдельный временный пользователь: сервису доступна только своя папка с базой.
+DynamicUser=yes
+StateDirectory=match3
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=128M
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

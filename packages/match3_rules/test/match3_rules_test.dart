@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:flame_match3/match3.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:match3_rules/match3_rules.dart';
+import 'package:test/test.dart';
 
 /// Поле, где нет ни рядов, ни ходов: цвет клетки равен (col + 2·row) mod 5.
 List<List<Gem>> stuckGrid() => [

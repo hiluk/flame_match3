@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flame_match3/game_bloc.dart';
-import 'package:flame_match3/match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -4,7 +4,7 @@ import 'package:flame/text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'match3.dart';
+import 'package:match3_rules/match3_rules.dart';
 
 const _pictures = [
   'balls',
@@ -32,11 +32,9 @@ final _loading = <Skin, Future<void>>{};
 final _loaded = <Skin>{};
 
 /// Внешний вид игры: картинки из `assets/images/<имя>`, шрифт и цвета.
-/// Стили стоят в том порядке, в котором открываются.
 enum Skin {
   soft(
     title: 'Мягкое 3D',
-    wins: 0,
     font: 'Unbounded',
     scoreSize: 44,
     ink: Color(0xFF2B2350),
@@ -45,7 +43,6 @@ enum Skin {
   ),
   glass(
     title: 'Стекло',
-    wins: 1,
     font: 'Geologica',
     scoreSize: 50,
     ink: Colors.white,
@@ -55,7 +52,6 @@ enum Skin {
   ),
   flat(
     title: 'Плоская графика',
-    wins: 3,
     font: 'Onest',
     scoreSize: 54,
     ink: Color(0xFF15141A),
@@ -66,7 +62,6 @@ enum Skin {
   ),
   paper(
     title: 'Бумага',
-    wins: 6,
     font: 'Nunito',
     scoreSize: 50,
     ink: Color(0xFFFFF6E3),
@@ -79,7 +74,6 @@ enum Skin {
 
   const Skin({
     required this.title,
-    required this.wins,
     required this.font,
     required this.scoreSize,
     required this.ink,
@@ -93,9 +87,6 @@ enum Skin {
        windowInk = windowInk ?? ink;
 
   final String title;
-
-  /// Сколько побед открывают стиль.
-  final int wins;
   final String font;
   final double scoreSize;
 
@@ -202,17 +193,4 @@ enum Skin {
       ],
     ),
   );
-}
-
-/// Слово «победа» в нужной форме: 1 победа, 2 победы, 5 побед.
-String winsText(int count) {
-  final tens = count % 100, ones = count % 10;
-  final word = tens >= 11 && tens <= 14
-      ? 'побед'
-      : switch (ones) {
-          1 => 'победа',
-          2 || 3 || 4 => 'победы',
-          _ => 'побед',
-        };
-  return '$count $word';
 }

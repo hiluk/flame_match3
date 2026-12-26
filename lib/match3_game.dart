@@ -14,7 +14,8 @@ import 'art.dart';
 import 'bonus_effects.dart';
 import 'end_panel.dart';
 import 'game_bloc.dart';
-import 'match3.dart';
+import 'leaderboard_cubit.dart';
+import 'package:match3_rules/match3_rules.dart';
 import 'skin.dart';
 import 'skin_cubit.dart';
 import 'skin_picker.dart';
@@ -40,21 +41,28 @@ class _OpenViewport extends FixedResolutionViewport {
 
 /// Сцена: показывает состояние [GameBloc] и сообщает ему о действиях игрока.
 class Match3Game extends FlameGame {
-  Match3Game({required this.bloc, required this.skins, this.playSound})
-    : shownSkin = ValueNotifier(skins.state.skin),
-      super(camera: CameraComponent(viewport: _OpenViewport()));
+  Match3Game({
+    required this.bloc,
+    required this.skins,
+    this.leaderboard,
+    this.playSound,
+  }) : shownSkin = ValueNotifier(skins.state),
+       super(camera: CameraComponent(viewport: _OpenViewport()));
 
   final GameBloc bloc;
   final SkinCubit skins;
+
+  /// Без адреса сервера таблицы нет, и её кнопки не показываются.
+  final LeaderboardCubit? leaderboard;
+
+  /// Имя слоя с таблицей лидеров поверх сцены.
+  static const leaderboardOverlay = 'leaderboard';
 
   /// Стиль, в котором нарисована сцена. Отстаёт от выбранного, пока грузятся
   /// картинки и доигрывается ход.
   final ValueNotifier<Skin> shownSkin;
   Skin? _loadedSkin;
   StreamSubscription<Skin>? _skinChanges;
-
-  /// Стиль, который открыла последняя победа.
-  Skin? _opened;
 
   /// Проигрывает файл из assets/audio. Без него игра беззвучна.
   final void Function(String file, double volume)? playSound;
@@ -91,10 +99,7 @@ class Match3Game extends FlameGame {
         ],
       ),
     );
-    _skinChanges = skins.stream
-        .map((state) => state.skin)
-        .distinct()
-        .listen(_prepare);
+    _skinChanges = skins.stream.listen(_prepare);
   }
 
   @override
@@ -105,7 +110,7 @@ class Match3Game extends FlameGame {
 
   Future<void> _prepare(Skin skin) async {
     await skin.load();
-    if (skins.state.skin == skin) _loadedSkin = skin;
+    if (skins.state == skin) _loadedSkin = skin;
   }
 
   @override
@@ -200,6 +205,8 @@ class Match3Game extends FlameGame {
           _message,
           SoundButton(skin),
           SkinButton(skin, onPressed: _openPicker),
+          if (leaderboard != null)
+            LeaderboardButton(skin, onPressed: _openLeaderboard),
         ],
       ),
     );
@@ -208,8 +215,13 @@ class Match3Game extends FlameGame {
   }
 
   void _openPicker() => world.add(
-    SkinPicker(shownSkin.value, skins.state, onSelect: skins.select),
+    SkinPicker(shownSkin.value, selected: skins.state, onSelect: skins.select),
   );
+
+  void _openLeaderboard() {
+    leaderboard?.refresh();
+    overlays.add(leaderboardOverlay);
+  }
 
   void _start(GameState state) {
     board.reset(state.grid);
@@ -279,7 +291,7 @@ class Match3Game extends FlameGame {
   void _finish(GameState state) {
     final won = state.phase == GamePhase.won;
     _play(won ? 'win' : 'lose');
-    _opened = won ? skins.addWin() : null;
+    leaderboard?.finishGame(state.replay, state.score);
     _showEnd(state);
   }
 
@@ -289,13 +301,8 @@ class Match3Game extends FlameGame {
       EndPanel(
         shownSkin.value,
         state,
-        skins.state,
-        opened: _opened,
         onRestart: restart,
-        onTryOn: (skin) {
-          skins.select(skin);
-          restart();
-        },
+        onLeaderboard: leaderboard == null ? null : _openLeaderboard,
       ),
     );
   }
@@ -609,13 +616,43 @@ class SoundButton extends PositionComponent
   );
 }
 
+/// Кнопка таблицы лидеров под полем.
+class LeaderboardButton extends PositionComponent with TapCallbacks {
+  LeaderboardButton(this.skin, {required this.onPressed})
+    : super(position: Vector2(210, 642), size: Vector2(108, 48));
+
+  final Skin skin;
+  final VoidCallback onPressed;
+
+  @override
+  Future<void> onLoad() => addAll([
+    Picture(
+      skin,
+      'star_full',
+      position: Vector2(18, 24),
+      size: Vector2.all(38),
+      anchor: Anchor.center,
+    ),
+    Label(
+      skin,
+      'Лидеры',
+      Vector2(40, 24),
+      fontSize: 13,
+      anchor: Anchor.centerLeft,
+    ),
+  ]);
+
+  @override
+  void onTapUp(TapUpEvent event) => onPressed();
+}
+
 /// Множитель звена, появляется под полем.
 class MultiplierBadge extends Picture {
   MultiplierBadge(Skin skin, int multiplier)
     : super(
         skin,
         'chain_x$multiplier',
-        position: Vector2(200, 658),
+        position: Vector2(162, 658),
         size: Vector2(150, 90),
         anchor: Anchor.center,
       ) {
