@@ -1,0 +1,105 @@
+import 'match3_rules.dart';
+
+/// Уровни по порядку. Новые добавляются в конец: прогресс игрока хранится
+/// по номерам. Сложность проверяет `tool/simulate.dart`.
+const levels = [
+  Level(moves: 10, collect: {GemColor.red: 10}, twoStars: 3, threeStars: 6),
+  Level(moves: 12, score: 1000, twoStars: 3, threeStars: 7),
+  Level(
+    moves: 11,
+    ice: [
+      '.......',
+      '.......',
+      '..111..',
+      '..111..',
+      '..111..',
+      '.......',
+      '.......',
+    ],
+    twoStars: 4,
+    threeStars: 7,
+  ),
+  Level(
+    moves: 13,
+    collect: {GemColor.yellow: 16, GemColor.blue: 16},
+    twoStars: 3,
+    threeStars: 5,
+  ),
+  Level(
+    moves: 14,
+    ice: [
+      '.......',
+      '.11111.',
+      '.11111.',
+      '.11111.',
+      '.11111.',
+      '.11111.',
+      '.......',
+    ],
+    twoStars: 3,
+    threeStars: 6,
+  ),
+  Level(
+    moves: 15,
+    collect: {GemColor.red: 16, GemColor.green: 16, GemColor.purple: 16},
+    twoStars: 4,
+    threeStars: 7,
+  ),
+  Level(
+    moves: 14,
+    collect: {GemColor.red: 18, GemColor.purple: 18},
+    ice: [
+      '.......',
+      '...1...',
+      '...1...',
+      '.11111.',
+      '...1...',
+      '...1...',
+      '.......',
+    ],
+    twoStars: 3,
+    threeStars: 6,
+  ),
+  Level(
+    moves: 14,
+    ice: [
+      '.......',
+      '..111..',
+      '.12221.',
+      '.12221.',
+      '.12221.',
+      '..111..',
+      '.......',
+    ],
+    twoStars: 3,
+    threeStars: 6,
+  ),
+  Level(
+    moves: 20,
+    ice: [
+      '1111111',
+      '1.....1',
+      '1.....1',
+      '1.....1',
+      '1.....1',
+      '1.....1',
+      '1111111',
+    ],
+    twoStars: 4,
+    threeStars: 7,
+  ),
+  Level(
+    moves: 19,
+    ice: [
+      '1111111',
+      '1111111',
+      '1122211',
+      '1122211',
+      '1122211',
+      '1111111',
+      '1111111',
+    ],
+    twoStars: 3,
+    threeStars: 5,
+  ),
+];
