@@ -1,8 +1,8 @@
 import 'package:bloc/bloc.dart';
 import 'package:flame/game.dart';
-import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/material.dart';
 
+import 'audio/sound_player.dart';
 import 'game/game_bloc.dart';
 import 'game/game_logger.dart';
 import 'game/match3_game.dart';
@@ -35,7 +35,7 @@ Future<void> main() async {
     skins: SkinCubit(storage),
     leaderboard: leaderboard,
     // Игра не должна падать, если браузер не дал воспроизвести звук.
-    playSound: (file, volume) => FlameAudio.play(file, volume: volume).ignore(),
+    playSound: SoundPlayer().play,
   );
   runApp(
     // Полю ввода имени нужны темы, переводы и слой для выделения текста.
