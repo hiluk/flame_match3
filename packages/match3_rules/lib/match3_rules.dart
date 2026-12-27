@@ -5,6 +5,8 @@ import 'dart:math';
 const rulesVersion = 2;
 
 const boardSize = 7;
+
+/// Ходы и цель партии на рекорд. У уровней они свои, см. [Level].
 const movesPerGame = 20;
 const goalScore = 4000;
 const pointsPerGem = 10;
@@ -53,6 +55,47 @@ bool _isOnBoard(Cell cell) =>
     cell.col >= 0 &&
     cell.col < boardSize;
 
+/// Условия партии: сколько дано ходов и чего за них добиться.
+/// Для победы нужны все цели сразу.
+class Level {
+  const Level({
+    required this.moves,
+    this.score = 0,
+    this.collect = const {},
+    this.ice = const [],
+    this.twoStars = 0,
+    this.threeStars = 0,
+  });
+
+  /// Партия на рекорд: только её результат идёт в таблицу лидеров.
+  static const record = Level(moves: movesPerGame, score: goalScore);
+
+  final int moves;
+  final int score;
+
+  /// Сколько фишек каждого цвета собрать.
+  final Map<GemColor, int> collect;
+
+  /// Строки поля: цифра — сколько слоёв льда в клетке, точка — льда нет.
+  final List<String> ice;
+
+  /// Сколько ходов сберечь на две и на три звезды.
+  final int twoStars, threeStars;
+
+  /// Звёзды за победу с запасом [movesLeft] ходов.
+  int stars(int movesLeft) => movesLeft >= threeStars
+      ? 3
+      : movesLeft >= twoStars
+      ? 2
+      : 1;
+
+  Map<Cell, int> get _iceCells => {
+    for (final (row, line) in ice.indexed)
+      for (final (col, layers) in line.split('').indexed)
+        (row: row, col: col): ?int.tryParse(layers),
+  };
+}
+
 /// Сравнивается по ссылке: сцена узнаёт по ней, какая фишка куда упала.
 class Gem {
   Gem(this.color, [this.bonus]);
@@ -73,6 +116,8 @@ class CascadeStep {
     required this.chain,
     required this.score,
     required this.charge,
+    this.toCollect = const {},
+    this.ice = const {},
     this.effect,
     this.shots = const [],
     this.blast,
@@ -96,6 +141,12 @@ class CascadeStep {
   /// Заряд шкалы после этого звена, может превышать [chargeGoal].
   final int charge;
 
+  /// Сколько фишек каждого цвета осталось собрать после этого звена.
+  final Map<GemColor, int> toCollect;
+
+  /// Слои льда, оставшиеся после этого звена.
+  final Map<Cell, int> ice;
+
   /// Эффект шкалы, вызвавший это звено.
   final ChargeEffect? effect;
 
@@ -107,27 +158,48 @@ class CascadeStep {
 }
 
 class Match3 {
-  Match3(this._rng) : _grid = _newGrid(_rng);
+  Match3(Random rng, [Level level = Level.record])
+    : this._(_newGrid(rng), rng, level);
 
   /// Поле с заданной раскладкой.
-  Match3.from(List<List<Gem>> grid, this._rng)
-    : _grid = [
-        for (final row in grid) [...row],
-      ];
+  Match3.from(List<List<Gem>> grid, Random rng, [Level level = Level.record])
+    : this._(
+        [
+          for (final row in grid) [...row],
+        ],
+        rng,
+        level,
+      );
 
+  Match3._(this._grid, this._rng, this.level)
+    : movesLeft = level.moves,
+      _toCollect = {...level.collect},
+      _ice = level._iceCells;
+
+  final Level level;
   final Random _rng;
   List<List<Gem>> _grid;
 
   int score = 0;
-  int movesLeft = movesPerGame;
+  int movesLeft;
   int charge = startCharge;
+
+  /// Достигнутые цели отсюда удаляются.
+  final Map<GemColor, int> _toCollect;
+  final Map<Cell, int> _ice;
+
+  Map<GemColor, int> get toCollect => {..._toCollect};
+
+  Map<Cell, int> get ice => {..._ice};
 
   List<List<Gem>> get grid => [
     for (final row in _grid) [...row],
   ];
 
   GameStatus get status {
-    if (score >= goalScore) return GameStatus.won;
+    if (score >= level.score && _toCollect.isEmpty && _ice.isEmpty) {
+      return GameStatus.won;
+    }
     return movesLeft > 0 ? GameStatus.playing : GameStatus.lost;
   }
 
@@ -201,6 +273,8 @@ class Match3 {
       chain: 0,
       score: score,
       charge: charge,
+      toCollect: toCollect,
+      ice: ice,
     );
   }
 
@@ -279,6 +353,8 @@ class Match3 {
           chain: 0,
           score: score,
           charge: charge,
+          toCollect: toCollect,
+          ice: ice,
           effect: effect,
         );
     }
@@ -335,6 +411,10 @@ class Match3 {
     final removed = [for (final cell in cleared) _at(cell)];
     score += cleared.length * pointsPerGem * min(chain, maxMultiplier);
     charge += cleared.length;
+    for (final cell in cleared) {
+      _countDown(_toCollect, _at(cell).color);
+      _countDown(_ice, cell);
+    }
     _drop(cleared, created);
     return CascadeStep(
       removed: removed,
@@ -343,6 +423,8 @@ class Match3 {
       chain: chain,
       score: score,
       charge: charge,
+      toCollect: toCollect,
+      ice: ice,
       effect: effect,
       shots: fired,
       blast: blast,
@@ -374,6 +456,16 @@ class Match3 {
 
   Iterable<Cell> _ofColor(GemColor color) =>
       _cells.where((cell) => _at(cell).color == color);
+}
+
+void _countDown<K>(Map<K, int> left, K key) {
+  final count = left[key];
+  if (count == null) return;
+  if (count == 1) {
+    left.remove(key);
+  } else {
+    left[key] = count - 1;
+  }
 }
 
 Iterable<Cell> get _cells sync* {
