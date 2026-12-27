@@ -17,6 +17,9 @@ import 'bonus_effects.dart';
 int intensity(CascadeStep step) =>
     step.chain == 0 ? 0 : min(5, step.chain - 1 + step.removed.length ~/ 7);
 
+/// Вспышка накрывает те же клетки 3×3, которые очищает взрыв.
+const _blastRadius = 1.9 * cellSize;
+
 /// Поле: фишки, их анимации и свайпы.
 class BoardView extends PositionComponent with DragCallbacks {
   BoardView(this.skin, {required this.onSwipe})
@@ -78,13 +81,13 @@ class BoardView extends PositionComponent with DragCallbacks {
     for (final (:cell, :bonus, :color) in step.shots) {
       final center = cellCenter(cell.row, cell.col);
       addAll(
-        bonus == Bonus.color
-            ? [Explosion(center, radius: 2.6 * cellSize)]
+        bonus == Bonus.bomb
+            ? [Explosion(center, radius: _blastRadius)]
             : lineShot(skin, cell, bonus, color),
       );
     }
     if (step.blast case final cell?) {
-      add(Explosion(cellCenter(cell.row, cell.col), radius: 1.9 * cellSize));
+      add(Explosion(cellCenter(cell.row, cell.col), radius: _blastRadius));
     }
     if (gained > 0) _celebrate(removed, gained, power);
     await _run([
@@ -241,7 +244,7 @@ class GemView extends SpriteComponent {
         canvas.translate(shift, 0);
       case Bonus.column:
         canvas.translate(0, shift);
-      case Bonus.color || null:
+      case Bonus.bomb || null:
     }
     super.render(canvas);
   }

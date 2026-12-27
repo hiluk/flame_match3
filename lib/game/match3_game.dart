@@ -263,7 +263,7 @@ class Match3Game extends FlameGame {
     } else if (step.chain > 0) {
       _play('chain_${min(step.chain, 6)}');
     }
-    final bombs = step.shots.where((shot) => shot.bonus == Bonus.color).length;
+    final bombs = step.shots.where((shot) => shot.bonus == Bonus.bomb).length;
     _playShots('rocket', step.shots.length - bombs, volume: 0.8);
     _playShots('bomb', bombs + (step.blast == null ? 0 : 1), volume: 1);
   }

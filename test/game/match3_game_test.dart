@@ -133,7 +133,7 @@ void main() {
         score: 0,
         charge: 0,
         shots: [
-          (cell: (row: 0, col: 0), bonus: Bonus.color, color: GemColor.red),
+          (cell: (row: 0, col: 0), bonus: Bonus.bomb, color: GemColor.red),
           for (var row = 0; row < 5; row++)
             (cell: (row: row, col: 1), bonus: Bonus.row, color: GemColor.blue),
         ],
