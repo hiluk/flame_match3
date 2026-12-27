@@ -25,7 +25,7 @@ void main() {
     }
     expect(
       (rulesVersion, hash),
-      (1, 152068),
+      (2, 902048),
       reason: 'Увеличьте rulesVersion и запишите новую пару',
     );
   });
@@ -133,13 +133,51 @@ void main() {
     }
   });
 
-  test('цветная бомба убирает цвет соседа', () {
-    final step = swapPair(Gem(GemColor.purple, Bonus.color), Gem(GemColor.red));
-    expect(step.removed, hasLength(count(GemColor.red) + 1));
-    expect(
-      step.removed.where((gem) => gem.bonus == null).map((gem) => gem.color),
-      everyElement(GemColor.red),
-    );
+  /// Исчезли ровно клетки 3×3 вокруг [center] и все фишки цвета [color].
+  void expectBombed(
+    CascadeStep step,
+    List<List<Gem>> grid,
+    Cell center,
+    GemColor color,
+  ) {
+    expect(step.removed.toSet(), {
+      for (final (row, line) in grid.indexed)
+        for (final (col, gem) in line.indexed)
+          if (gem.color == color ||
+              (row - center.row).abs() <= 1 && (col - center.col).abs() <= 1)
+            gem,
+    });
+  }
+
+  test('цветная бомба убирает цвет соседа и клетки вокруг себя', () {
+    for (final (from, to) in [
+      ((row: 3, col: 3), (row: 3, col: 4)),
+      // В углу взрыв обрезан краями поля.
+      ((row: 0, col: 1), (row: 0, col: 0)),
+    ]) {
+      final grid = stuckGrid();
+      final color = grid[to.row][to.col].color;
+      final bomb = Gem(grid[from.row][from.col].color, Bonus.color);
+      grid[from.row][from.col] = bomb;
+      final step = Match3.from(grid, Random(1)).swap(from, to).first;
+      grid[from.row][from.col] = grid[to.row][to.col];
+      grid[to.row][to.col] = bomb;
+      expectBombed(step, grid, to, color);
+    }
+  });
+
+  test('задетая рядом бомба убирает свой цвет и клетки вокруг себя', () {
+    final grid = stuckGrid();
+    grid[6][0] = Gem(GemColor.red, Bonus.color);
+    grid[6][1] = Gem(GemColor.red);
+    grid[5][2] = Gem(GemColor.red);
+    grid[6][2] = Gem(GemColor.blue);
+    grid[6][3] = Gem(GemColor.yellow);
+    final step = Match3.from(
+      grid,
+      Random(1),
+    ).swap((row: 5, col: 2), (row: 6, col: 2)).first;
+    expectBombed(step, grid, (row: 6, col: 0), GemColor.red);
   });
 
   test('цветная бомба с линией повторяет линию в каждой фишке цвета', () {

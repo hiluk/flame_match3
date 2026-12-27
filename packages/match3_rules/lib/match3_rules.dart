@@ -2,7 +2,7 @@ import 'dart:math';
 
 /// Версия правил. Увеличивается с каждым изменением, от которого записанная
 /// партия переигрывается иначе: по ней сервер отличает старую партию от поддельной.
-const rulesVersion = 1;
+const rulesVersion = 2;
 
 const boardSize = 7;
 const movesPerGame = 20;
@@ -19,7 +19,8 @@ const startCharge = 15;
 
 enum GemColor { red, yellow, green, blue, purple }
 
-/// Что фишка очищает, когда исчезает: строку, столбец или весь свой цвет.
+/// Что фишка очищает, когда исчезает: строку, столбец или, у бомбы, весь
+/// свой цвет и соседние клетки.
 enum Bonus { row, column, color }
 
 /// Случайный эффект полной шкалы: взрыв 3×3, один цвет целиком
@@ -221,13 +222,15 @@ class Match3 {
         shots: [_shot(b, Bonus.row), _shot(b, Bonus.column)],
       );
     }
-    // Бомба убирает цвет соседа, а его линия повторяется в каждой такой фишке.
+    // Бомба убирает клетки вокруг себя и цвет соседа, а его линия повторяется
+    // в каждой такой фишке.
     final other = first.bonus == Bonus.color ? second : first;
     final targets = _ofColor(other.color).toList();
     return (
       cells: {
         a,
         b,
+        for (final bomb in bombs) ..._around(bomb.cell),
         for (final cell in targets) ...[
           cell,
           if (other.bonus == Bonus.row) ..._row(cell.row),
@@ -255,10 +258,7 @@ class Match3 {
           chain: chain,
           effect: effect,
           blast: (row: row, col: col),
-          extra: {
-            for (var i = -1; i <= 1; i++)
-              for (var j = -1; j <= 1; j++) (row: row + i, col: col + j),
-          },
+          extra: _around((row: row, col: col)).toSet(),
         );
       case ChargeEffect.color:
         final target = _cells.elementAt(_rng.nextInt(boardSize * boardSize));
@@ -340,7 +340,9 @@ class Match3 {
         case Bonus.column:
           queue.addAll(_column(cell.col));
         case Bonus.color:
-          queue.addAll(_ofColor(_at(cell).color));
+          queue
+            ..addAll(_ofColor(_at(cell).color))
+            ..addAll(_around(cell));
         case null:
       }
     }
@@ -400,6 +402,12 @@ Iterable<Cell> _row(int row) =>
 
 Iterable<Cell> _column(int col) =>
     Iterable.generate(boardSize, (row) => (row: row, col: col));
+
+/// Квадрат 3×3 с серединой в [center], обрезанный краями поля.
+Iterable<Cell> _around(Cell center) => _cells.where(
+  (cell) =>
+      (cell.row - center.row).abs() <= 1 && (cell.col - center.col).abs() <= 1,
+);
 
 /// Срабатывает ли обмен сам по себе, без ряда: два бонуса
 /// или цветная бомба с любой фишкой.
