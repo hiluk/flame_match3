@@ -5,9 +5,12 @@ import 'package:flame/effects.dart';
 import 'package:flame/events.dart';
 import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/material.dart' hide Image;
+import 'package:match3_rules/match3_rules.dart';
 
 import '../skins/skin.dart';
 import '../ui/art.dart';
+import 'board_geometry.dart';
+import 'ice_view.dart';
 import 'game_bloc.dart';
 
 /// Надпись, которая следит за состоянием партии.
@@ -59,6 +62,125 @@ class FillBar extends PositionComponent
       ),
     );
     _sprite.render(canvas, size: size);
+  }
+}
+
+/// Цель по очкам: счёт, шкала и сколько нужно набрать.
+class ScoreGoal extends PositionComponent {
+  ScoreGoal(Skin skin, Level rules)
+    : super(
+        children: [
+          HudText(
+            position: Vector2(22, 84),
+            anchor: Anchor.centerLeft,
+            textRenderer: skin.text(skin.scoreSize, bold: true),
+            label: (state) => '${state.score}',
+          ),
+          Picture(
+            skin,
+            'progress_track',
+            position: Vector2(24, 124),
+            size: Vector2(236, 14),
+          ),
+          FillBar(
+            skin,
+            'progress_fill',
+            position: Vector2(27, 127),
+            size: Vector2(230, 8),
+            value: (state) => state.score / rules.score,
+          ),
+          Label(
+            skin,
+            '${rules.score}',
+            Vector2(260, 151),
+            anchor: Anchor.centerRight,
+          ),
+        ],
+      );
+}
+
+/// Цель «собрать и растопить»: картинка и сколько осталось.
+class GoalCounter extends PositionComponent
+    with FlameBlocListenable<GameBloc, GameState> {
+  GoalCounter(
+    this.skin, {
+    required super.position,
+    required this.icon,
+    required this.left,
+  });
+
+  /// По фишке на каждый цвет, за ними лёд.
+  static List<GoalCounter> row(Skin skin, Level rules) {
+    final goals = [
+      for (final color in rules.collect.keys)
+        (
+          icon: SpriteComponent(
+            sprite: skin.gem(color),
+            size: Vector2.all(gemTile),
+            anchor: Anchor.center,
+            paint: smoothPaint(),
+          ),
+          left: (GameState state) => state.toCollect[color] ?? 0,
+        ),
+      if (rules.ice.isNotEmpty)
+        (
+          icon: IceTile(layers: 1)..anchor = Anchor.center,
+          left: (GameState state) =>
+              state.ice.values.fold(0, (sum, layers) => sum + layers),
+        ),
+    ];
+    return [
+      for (final (i, (:icon, :left)) in goals.indexed)
+        GoalCounter(
+          skin,
+          position: Vector2(48 + 76.0 * i, 88),
+          icon: icon,
+          left: left,
+        ),
+    ];
+  }
+
+  final Skin skin;
+  final PositionComponent icon;
+  final int Function(GameState state) left;
+  late final TextComponent _count = TextComponent(
+    position: Vector2(0, 40),
+    anchor: Anchor.center,
+    textRenderer: skin.text(18, bold: true),
+  );
+  bool _done = false;
+
+  @override
+  Future<void> onLoad() => addAll([icon, _count]);
+
+  @override
+  void onInitialState(GameState state) => _show(state);
+
+  @override
+  void onNewState(GameState state) => _show(state);
+
+  void _show(GameState state) {
+    final count = left(state);
+    _count.text = count == 0 ? '' : '$count';
+    _done = count == 0;
+  }
+
+  /// Галочка на месте числа. В шрифтах стилей её нет.
+  @override
+  void render(Canvas canvas) {
+    if (!_done) return;
+    canvas.drawPath(
+      Path()
+        ..moveTo(-9, 40)
+        ..lineTo(-2, 47)
+        ..lineTo(10, 33),
+      Paint()
+        ..color = skin.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
   }
 }
 

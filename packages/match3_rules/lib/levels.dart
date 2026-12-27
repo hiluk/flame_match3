@@ -75,7 +75,7 @@ const levels = [
     threeStars: 6,
   ),
   Level(
-    moves: 20,
+    moves: 21,
     ice: [
       '1111111',
       '1.....1',
@@ -89,7 +89,7 @@ const levels = [
     threeStars: 7,
   ),
   Level(
-    moves: 19,
+    moves: 21,
     ice: [
       '1111111',
       '1111111',

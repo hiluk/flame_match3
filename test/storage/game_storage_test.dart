@@ -52,4 +52,26 @@ void main() {
       expect((await GameStorage.open()).best, isNull, reason: text);
     }
   });
+
+  test('звёзды переживают перезапуск и не убывают', () async {
+    final storage = await GameStorage.open();
+    expect(storage.stars, isEmpty);
+    storage
+      ..saveStars(0, 2)
+      ..saveStars(1, 0)
+      ..saveStars(0, 1)
+      ..saveStars(1, 3);
+    await pumpEventQueue();
+    expect((await GameStorage.open()).stars, [2, 3]);
+  });
+
+  test('испорченные звёзды не открывают уровни', () async {
+    await SharedPreferencesAsync().setStringList('match3.stars', [
+      '2',
+      '9',
+      'x',
+      '3',
+    ]);
+    expect((await GameStorage.open()).stars, [2, 3]);
+  });
 }
