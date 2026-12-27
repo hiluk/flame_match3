@@ -19,9 +19,9 @@ const startCharge = 15;
 
 enum GemColor { red, yellow, green, blue, purple }
 
-/// Что фишка очищает, когда исчезает: строку, столбец или, у бомбы, весь
-/// свой цвет и соседние клетки.
-enum Bonus { row, column, color }
+/// Что фишка очищает, когда исчезает: строку, столбец
+/// или клетки 3×3 вокруг себя.
+enum Bonus { row, column, bomb }
 
 /// Случайный эффект полной шкалы: взрыв 3×3, один цвет целиком
 /// или превращение трёх фишек в бонусные.
@@ -148,7 +148,7 @@ class Match3 {
         chain: 1,
         swapped: {a, b},
         extra: combo.cells,
-        spent: combo.cells.isEmpty ? const {} : {a, b},
+        spent: combo.spent,
         shots: combo.shots,
       ),
     ];
@@ -206,42 +206,29 @@ class Match3 {
 
   /// Клетки, которые очищает обмен бонусных фишек, уже стоящих на новых местах,
   /// и бонусы, которые для этого срабатывают. Пусто, если комбинации нет.
-  ({Set<Cell> cells, List<Shot> shots}) _combo(Cell a, Cell b) {
+  /// Бонусы вне [spent] срабатывают сами, как задетые.
+  ({Set<Cell> cells, List<Shot> shots, Set<Cell> spent}) _combo(
+    Cell a,
+    Cell b,
+  ) {
     final first = _at(a), second = _at(b);
-    if (!isCombo(first, second)) return (cells: const {}, shots: const []);
-    final bombs = [
-      for (final cell in [a, b])
-        if (_at(cell).bonus == Bonus.color) _shot(cell, Bonus.color),
-    ];
-    if (bombs.length == 2) {
-      return (cells: {for (final cell in _cells) cell}, shots: bombs);
+    if (!isCombo(first, second)) {
+      return (cells: const {}, shots: const [], spent: const {});
     }
-    if (bombs.isEmpty) {
+    if (first.bonus == Bonus.bomb && second.bonus == Bonus.bomb) {
       return (
-        cells: {..._row(b.row), ..._column(b.col)},
-        shots: [_shot(b, Bonus.row), _shot(b, Bonus.column)],
+        cells: _cells.toSet(),
+        shots: [_shot(a, Bonus.bomb), _shot(b, Bonus.bomb)],
+        spent: {a, b},
       );
     }
-    // Бомба убирает клетки вокруг себя и цвет соседа, а его линия повторяется
-    // в каждой такой фишке.
-    final other = first.bonus == Bonus.color ? second : first;
-    final targets = _ofColor(other.color).toList();
+    if (first.bonus == Bonus.bomb || second.bonus == Bonus.bomb) {
+      return (cells: {a, b}, shots: const [], spent: const {});
+    }
     return (
-      cells: {
-        a,
-        b,
-        for (final bomb in bombs) ..._around(bomb.cell),
-        for (final cell in targets) ...[
-          cell,
-          if (other.bonus == Bonus.row) ..._row(cell.row),
-          if (other.bonus == Bonus.column) ..._column(cell.col),
-        ],
-      },
-      shots: [
-        ...bombs,
-        if (other.bonus case final line?)
-          for (final cell in targets) _shot(cell, line),
-      ],
+      cells: {..._row(b.row), ..._column(b.col)},
+      shots: [_shot(b, Bonus.row), _shot(b, Bonus.column)],
+      spent: {a, b},
     );
   }
 
@@ -318,7 +305,7 @@ class Match3 {
       // Два ряда могут пересечься в этой клетке, а фишка в ней одна.
       if (created.containsValue(cell)) continue;
       final bonus = run.length >= 5
-          ? Bonus.color
+          ? Bonus.bomb
           : run.first.row == run.last.row
           ? Bonus.row
           : Bonus.column;
@@ -339,10 +326,8 @@ class Match3 {
           queue.addAll(_row(cell.row));
         case Bonus.column:
           queue.addAll(_column(cell.col));
-        case Bonus.color:
-          queue
-            ..addAll(_ofColor(_at(cell).color))
-            ..addAll(_around(cell));
+        case Bonus.bomb:
+          queue.addAll(_around(cell));
         case null:
       }
     }
@@ -410,10 +395,10 @@ Iterable<Cell> _around(Cell center) => _cells.where(
 );
 
 /// Срабатывает ли обмен сам по себе, без ряда: два бонуса
-/// или цветная бомба с любой фишкой.
+/// или бомба с любой фишкой.
 bool isCombo(Gem a, Gem b) =>
-    a.bonus == Bonus.color ||
-    b.bonus == Bonus.color ||
+    a.bonus == Bonus.bomb ||
+    b.bonus == Bonus.bomb ||
     (a.bonus != null && b.bonus != null);
 
 /// Все ряды из трёх и более фишек одного цвета.

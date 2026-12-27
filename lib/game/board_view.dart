@@ -81,7 +81,7 @@ class BoardView extends PositionComponent with DragCallbacks {
     for (final (:cell, :bonus, :color) in step.shots) {
       final center = cellCenter(cell.row, cell.col);
       addAll(
-        bonus == Bonus.color
+        bonus == Bonus.bomb
             ? [Explosion(center, radius: _blastRadius)]
             : lineShot(skin, cell, bonus, color),
       );
@@ -244,7 +244,7 @@ class GemView extends SpriteComponent {
         canvas.translate(shift, 0);
       case Bonus.column:
         canvas.translate(0, shift);
-      case Bonus.color || null:
+      case Bonus.bomb || null:
     }
     super.render(canvas);
   }
