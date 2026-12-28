@@ -68,7 +68,8 @@
 1. **Задача.** Человек формулирует, что нужно, и выбирает решение.
 2. **Код и тесты.** Агент работает в отдельной ветке и открывает pull request. В нём
    описано, что сделано, что проверено и что осталось.
-3. **Проверки.** CI запускает формат, анализатор, тесты игры, правил и сервера, сборку.
+3. **Проверки.** Формат, анализатор и тесты игры, правил и сервера запускаются
+   перед `git push`, а затем в CI. CI ещё и собирает игру.
 4. **Слияние.** В `dev` и `main` изменения попадают только через pull request
    с прошедшими проверками.
 5. **Публикация.** Собранную версию человек подтверждает в окружении `production`.
@@ -103,10 +104,14 @@ flutter run --profile -t tool/autoplay.dart
 
 ```bash
 flutter run -d chrome
-dart format lib test tool packages server
-flutter analyze
-flutter test
+tool/check.sh                 # формат, анализатор и все тесты
 dart run tool/simulate.dart   # сложность уровней
+```
+
+Чтобы те же проверки запускались перед каждым `git push`, включите их один раз:
+
+```bash
+git config core.hooksPath .githooks
 ```
 
 С таблицей лидеров, сервер на своём компьютере:
@@ -195,4 +200,5 @@ flutter build apk --release --target-platform android-arm64 \
 - `tool/make_sounds.dart` — рисует ноты каскада, заряда и итога в `assets/audio`.
   `rocket.wav` и `bomb.wav` рисует `tool/make_bonus_sounds.py` (нужен numpy).
 - Шрифты распространяются по лицензии OFL, тексты лежат рядом с ними в `assets/fonts`.
+- `tool/check.sh` — все проверки кода одной командой. Её вызывают CI и `.githooks/pre-push`.
 - `.github/workflows/ci-cd.yml` — формат, анализатор, тесты, сборка и публикация.
