@@ -66,7 +66,7 @@ class Api {
     } on _BadRequest catch (error) {
       response.statusCode = error.status;
       _write(response, {'error': error.message});
-    } catch (error, stackTrace) {
+    } on Object catch (error, stackTrace) {
       stderr.writeln('$error\n$stackTrace');
       response.statusCode = HttpStatus.internalServerError;
       _write(response, {'error': 'Ошибка сервера'});

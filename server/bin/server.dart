@@ -25,7 +25,9 @@ Future<void> main() async {
     InternetAddress.loopbackIPv4,
     int.parse(env['PORT'] ?? '8081'),
   );
-  print('Таблица лидеров: http://${server.address.host}:${server.port}');
+  stdout.writeln(
+    'Таблица лидеров: http://${server.address.host}:${server.port}',
+  );
   for (final signal in [ProcessSignal.sigterm, ProcessSignal.sigint]) {
     signal.watch().listen((_) async {
       await server.close();

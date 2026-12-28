@@ -82,7 +82,7 @@ class LeaderboardCubit extends Cubit<LeaderboardState> {
       if (request == _request) {
         emit(state.copyWith(status: LeaderboardStatus.ready, top: top));
       }
-    } catch (error, stackTrace) {
+    } on Object catch (error, stackTrace) {
       if (isClosed) return;
       addError(error, stackTrace);
       if (request == _request) {

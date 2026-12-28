@@ -46,7 +46,7 @@ void main() {
     for (final text in [
       '{',
       '{}',
-      jsonEncode({'seed': 1, 'moves': []}),
+      jsonEncode({'seed': 1, 'moves': <Object>[]}),
     ]) {
       await SharedPreferencesAsync().setString('match3.best', text);
       expect((await GameStorage.open()).best, isNull, reason: text);

@@ -59,7 +59,7 @@ Future<void> main() async {
 Future<GameStorage> _openStorage(GameLogger logger) async {
   try {
     return await GameStorage.open();
-  } catch (error) {
+  } on Object catch (error) {
     logger.log('Хранилище недоступно: $error');
     return GameStorage();
   }

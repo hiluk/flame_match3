@@ -10,8 +10,8 @@ import 'package:match3_rules/match3_rules.dart';
 import '../skins/skin.dart';
 import '../ui/art.dart';
 import 'board_geometry.dart';
-import 'ice_view.dart';
 import 'game_bloc.dart';
+import 'ice_view.dart';
 
 /// Надпись, которая следит за состоянием партии.
 class HudText extends TextComponent

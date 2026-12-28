@@ -103,6 +103,8 @@ flutter run --profile -t tool/autoplay.dart
 
 ```bash
 flutter run -d chrome
+dart format lib test tool packages server
+flutter analyze
 flutter test
 dart run tool/simulate.dart   # сложность уровней
 ```
@@ -182,7 +184,11 @@ flutter build apk --release --target-platform android-arm64 \
 - `lib/storage` — всё, что игра помнит между запусками: игрок, имя, рекорд, звёзды и стиль.
   Только эта папка знает о `shared_preferences`.
 - `lib/ui` — общие детали: картинка, надпись, кнопки, затемнение и фон.
-- `test` повторяет папки `lib`.
+- `test` повторяет папки `lib`. `architecture_test.dart` следит, чтобы папки подключали
+  только разрешённое, состояние не знало о Flame, а правила не зависели от времени
+  и случайности без зерна.
+- `lints.yaml` — общие правила анализатора для игры, правил и сервера. Правило отключают
+  только на месте и с объяснением.
 - `tool/simulate.dart` — партии ботов для подбора сложности, по 1000 на уровень.
   Бот, который половину ходов делает наугад, выигрывает первый уровень в 92 % партий,
   десятый — в 49 %, партию на рекорд — в 42 %.

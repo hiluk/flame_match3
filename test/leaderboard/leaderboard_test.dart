@@ -10,8 +10,8 @@ import 'package:flame_match3/leaderboard/leaderboard_api.dart';
 import 'package:flame_match3/leaderboard/leaderboard_cubit.dart';
 import 'package:flame_match3/skins/skin.dart';
 import 'package:flame_match3/skins/skin_cubit.dart';
-import 'package:flutter/material.dart';
 import 'package:flame_match3/storage/game_storage.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -271,7 +271,7 @@ void main() {
     expect(replayScore(bloc.state.replay), bloc.state.score);
     await settle(tester);
 
-    expect(jsonDecode(posts().single.body)['name'], 'Анна');
+    expect(jsonDecode(posts().single.body), containsPair('name', 'Анна'));
 
     // Ссылка в окне итога. Имя можно сменить в таблице.
     await tester.tapAt(const Offset(200, 499));
@@ -283,7 +283,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('Сохранить имя'));
     await settle(tester);
-    expect(jsonDecode(posts().last.body)['name'], 'Аня');
+    expect(jsonDecode(posts().last.body), containsPair('name', 'Аня'));
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byTooltip('Закрыть'));

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flame/components.dart';
 import 'package:flame/flame.dart';
 import 'package:flame/text.dart';
@@ -114,7 +116,7 @@ enum Skin {
       _loaded.add(this);
     } finally {
       // После ошибки следующая попытка загрузит заново.
-      _loading.remove(this);
+      unawaited(_loading.remove(this));
     }
   }
 
