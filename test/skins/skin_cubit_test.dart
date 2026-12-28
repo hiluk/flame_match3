@@ -17,6 +17,17 @@ void main() {
   });
 
   test(
+    'сохранённый стиль, которого больше нет, заменяется мягким 3D',
+    () async {
+      (await GameStorage.open()).saveSkin('flat');
+      await pumpEventQueue();
+      final storage = await GameStorage.open();
+      expect(storage.skin, 'flat');
+      expect(SkinCubit(storage).state, Skin.soft);
+    },
+  );
+
+  test(
     'любой стиль можно выбрать сразу, и выбор переживает перезапуск',
     () async {
       for (final skin in Skin.values) {

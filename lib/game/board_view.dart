@@ -29,7 +29,7 @@ class BoardView extends PositionComponent with DragCallbacks {
   final Skin skin;
   final void Function(Cell from, Cell to) onSwipe;
   final _gems = <Gem, GemView>{};
-  late final _ice = IceView(onTop: skin.fillsCell);
+  final _ice = IceView();
 
   /// Обрезает фишки, которые ещё падают из-за верхнего края.
   final _clip = ClipComponent.rectangle(size: Vector2.all(boardSide));

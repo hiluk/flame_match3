@@ -49,17 +49,6 @@ enum Skin {
     buttonInk: Color(0xFF14151F),
     veil: Color(0xA605060C),
   ),
-  flat(
-    title: 'Плоская графика',
-    font: 'Onest',
-    scoreSize: 54,
-    ink: Color(0xFF15141A),
-    outline: Color(0xFFF6F1E7),
-    movesInk: Color(0xFFF6F1E7),
-    veil: Color(0xB315141A),
-    hasFlight: true,
-    fillsCell: true,
-  ),
   paper(
     title: 'Бумага',
     font: 'Nunito',
@@ -80,8 +69,6 @@ enum Skin {
     required this.outline,
     required this.veil,
     this.buttonInk = Colors.white,
-    this.hasFlight = false,
-    this.fillsCell = false,
     Color? movesInk,
     Color? windowInk,
   }) : movesInk = movesInk ?? ink,
@@ -99,12 +86,6 @@ enum Skin {
 
   /// Затемнение под окнами.
   final Color veil;
-
-  /// Есть ли на листе отдельные картинки летящих ракет, без плитки.
-  final bool hasFlight;
-
-  /// Закрывает ли фишка клетку целиком: тогда лёд рисуется поверх неё.
-  final bool fillsCell;
 
   /// Загружает картинки и шрифт в общий кеш. Остальные методы берут их оттуда.
   Future<void> load() async {
@@ -146,11 +127,6 @@ enum Skin {
     row: bonus == null ? 0 : bonus.index + 1,
     side: 192,
   );
-
-  /// Ракета в полёте.
-  Sprite flight(GemColor color, Bonus bonus) => hasFlight
-      ? _tile('gems', column: color.index, row: bonus.index + 4, side: 192)
-      : gem(color, bonus);
 
   Sprite ball(GemColor color) =>
       _tile('balls', column: color.index, row: 0, side: 48);

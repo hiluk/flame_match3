@@ -234,7 +234,7 @@ void main() {
     // Строки идут по порядку стилей.
     for (final skin in Skin.values.reversed) {
       if (!isOpen()) await tap(60, 666);
-      await tap(200, 278 + 64.0 * skin.index);
+      await tap(200, 286 + 80.0 * skin.index);
       expect(isOpen(), isFalse);
       expect(game.shownSkin.value, skin);
     }

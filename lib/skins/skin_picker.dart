@@ -72,7 +72,7 @@ class SkinPicker extends PositionComponent {
           skin,
           option,
           isSelected: option == selected,
-          position: Vector2(52, 246 + 64.0 * i),
+          position: Vector2(52, 254 + 80.0 * i),
           onPressed: () {
             removeFromParent();
             onSelect(option);
