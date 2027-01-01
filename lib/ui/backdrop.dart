@@ -19,7 +19,6 @@ class Backdrop extends StatelessWidget {
       (Alignment(1, -0.1), Color(0x4D00C596)),
       (Alignment(-0.8, 1), Color(0x59FF2D6B)),
     ]),
-    Skin.flat => _glows(const Color(0xFFF6F1E7), const []),
     Skin.paper => const CustomPaint(
       painter: _PaperHills(),
       child: SizedBox.expand(),

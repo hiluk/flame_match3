@@ -71,7 +71,6 @@ flutter:
     - assets/audio/
     - assets/images/soft/
     - assets/images/glass/
-    - assets/images/flat/
     - assets/images/paper/
     # Шрифт загружается вместе со своим стилем, поэтому раздела fonts нет.
     - assets/fonts/
