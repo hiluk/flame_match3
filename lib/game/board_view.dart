@@ -8,8 +8,9 @@ import 'package:flame/particles.dart';
 import 'package:flutter/material.dart' hide Image;
 import 'package:match3_rules/match3_rules.dart';
 
-import '../skins/skin.dart';
 import '../ui/art.dart';
+import '../ui/drawing.dart';
+import '../ui/theme.dart';
 import 'board_geometry.dart';
 import 'bonus_effects.dart';
 import 'ice_view.dart';
@@ -22,17 +23,18 @@ int intensity(CascadeStep step) =>
 /// Вспышка накрывает те же клетки 3×3, которые очищает взрыв.
 const _blastRadius = 1.9 * cellSize;
 
-/// Поле: фишки, их анимации и свайпы.
+/// Поле: фигурки, их анимации и свайпы.
 class BoardView extends PositionComponent with DragCallbacks {
-  BoardView(this.skin, {required this.onSwipe})
-    : super(position: Vector2(18, 176), size: Vector2.all(boardSide));
+  BoardView({required this.onSwipe})
+    : super(position: Vector2(25, 162), size: Vector2.all(boardSide));
 
-  final Skin skin;
+  static const _border = 10.0;
+
   final void Function(Cell from, Cell to) onSwipe;
   final _gems = <Gem, GemView>{};
   final _ice = IceView();
 
-  /// Обрезает фишки, которые ещё падают из-за верхнего края.
+  /// Обрезает фигурки, которые ещё падают из-за верхнего края.
   final _clip = ClipComponent.rectangle(size: Vector2.all(boardSide));
 
   Vector2? _dragStart;
@@ -40,8 +42,12 @@ class BoardView extends PositionComponent with DragCallbacks {
 
   @override
   Future<void> onLoad() => addAll([
-    // На картинке вокруг поля рамка и тень.
-    Picture(skin, 'board', position: Vector2.all(-80), size: Vector2.all(524)),
+    Sheet(
+      position: Vector2.all(-_border),
+      size: Vector2.all(boardSide + 2 * _border),
+      color: Palette.board,
+    ),
+    _Grid(),
     _ice,
     _clip,
   ]);
@@ -58,7 +64,7 @@ class BoardView extends PositionComponent with DragCallbacks {
   }
 
   GemView _spawn(Gem gem, Vector2 position) {
-    final view = _gems[gem] = GemView(skin, gem, position);
+    final view = _gems[gem] = GemView(gem, position);
     _clip.add(view);
     return view;
   }
@@ -89,7 +95,7 @@ class BoardView extends PositionComponent with DragCallbacks {
         addAll(
           bonus == Bonus.bomb
               ? [Explosion(center, radius: _blastRadius)]
-              : lineShot(skin, cell, bonus, color),
+              : lineShot(cell, bonus, color),
         ),
       );
     }
@@ -135,7 +141,7 @@ class BoardView extends PositionComponent with DragCallbacks {
     await _run(moves);
   }
 
-  /// Очки над убранными фишками, а в каскаде ещё осколки и тряска.
+  /// Очки над убранными фигурками, а в каскаде ещё осколки и тряска.
   void _celebrate(List<GemView> removed, int gained, int power) {
     final middle =
         removed.fold(Vector2.zero(), (sum, view) => sum + view.position) /
@@ -147,7 +153,7 @@ class BoardView extends PositionComponent with DragCallbacks {
         position: Vector2(middle.x.clamp(50, boardSide - 50), middle.y),
         anchor: Anchor.center,
         priority: 4,
-        textRenderer: skin.outlinedText(18 + 4.0 * power),
+        textRenderer: outlinedTextPaint(18 + 4.0 * power),
         children: [
           MoveEffect.by(Vector2(0, -40), EffectController(duration: 0.7)),
           RemoveEffect(delay: 0.7),
@@ -156,7 +162,7 @@ class BoardView extends PositionComponent with DragCallbacks {
     );
     if (power == 0) return;
     for (final view in removed) {
-      final ball = skin.ball(view.gem.color);
+      final scrap = Paint()..color = _scrapColor(view.gem.color);
       add(
         ParticleSystemComponent(
           position: view.position.clone(),
@@ -169,11 +175,16 @@ class BoardView extends PositionComponent with DragCallbacks {
                   (Vector2.random() - Vector2.all(0.5)) * (160.0 + 60 * power),
               acceleration: Vector2(0, 300),
               child: ComputedParticle(
-                renderer: (canvas, particle) => ball.render(
-                  canvas,
-                  size: Vector2.all(12 * (1 - particle.progress)),
-                  anchor: Anchor.center,
-                ),
+                // Обрывок бумаги кружится и уменьшается.
+                renderer: (canvas, particle) {
+                  final side = 7 * (1 - particle.progress);
+                  canvas
+                    ..rotate(6 * particle.progress)
+                    ..drawRect(
+                      Rect.fromLTWH(-side / 2, -side / 2, side, side * 0.7),
+                      scrap,
+                    );
+                },
               ),
             ),
           ),
@@ -227,15 +238,22 @@ class BoardView extends PositionComponent with DragCallbacks {
       cell.col < boardSize;
 }
 
-class GemView extends SpriteComponent {
-  GemView(Skin skin, this.gem, Vector2 position)
-    : super(
-        sprite: skin.gem(gem.color, gem.bonus),
-        position: position,
-        size: Vector2.all(gemTile),
-        anchor: Anchor.center,
-        paint: smoothPaint(),
-      );
+class _Grid extends Component {
+  @override
+  void render(Canvas canvas) => drawGrid(canvas, cellSize, boardSize);
+}
+
+Color _scrapColor(GemColor color) => switch (color) {
+  GemColor.red => const Color(0xFFE5432F),
+  GemColor.yellow => const Color(0xFFF5B81F),
+  GemColor.green => const Color(0xFF2FA266),
+  GemColor.blue => const Color(0xFF2C7BE5),
+  GemColor.purple => const Color(0xFFAF63E6),
+};
+
+class GemView extends Piece {
+  GemView(this.gem, Vector2 position)
+    : super(gem.color, bonus: gem.bonus, side: pieceSide, position: position);
 
   final Gem gem;
   double _time = 0;

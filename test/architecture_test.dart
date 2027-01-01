@@ -6,11 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 const _allowedFolders = {
   'audio': <String>{},
   'storage': <String>{},
-  'ui': {'skins'},
-  'skins': {'storage', 'ui'},
-  'levels': {'skins', 'ui'},
-  'leaderboard': {'skins', 'storage', 'ui'},
-  'game': {'leaderboard', 'levels', 'skins', 'storage', 'ui'},
+  'ui': <String>{},
+  'levels': {'ui'},
+  'leaderboard': {'storage', 'ui'},
+  'game': {'leaderboard', 'levels', 'storage', 'ui'},
 };
 
 /// Пакеты, о которых знает только одна папка.

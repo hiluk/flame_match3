@@ -10,7 +10,6 @@ import 'game/match3_game.dart';
 import 'game/overlays.dart';
 import 'leaderboard/leaderboard_api.dart';
 import 'leaderboard/leaderboard_cubit.dart';
-import 'skins/skin_cubit.dart';
 import 'storage/game_storage.dart';
 import 'ui/backdrop.dart';
 
@@ -33,7 +32,6 @@ Future<void> main() async {
   if (leaderboard != null) bloc.results.listen(leaderboard.finishGame);
   final game = Match3Game(
     bloc: bloc,
-    skins: SkinCubit(storage),
     leaderboard: leaderboard,
     // Игра не должна падать, если браузер не дал воспроизвести звук.
     playSound: SoundPlayer().play,
@@ -48,10 +46,7 @@ Future<void> main() async {
         // Клавиатура нужна только полю имени, игра фокус не забирает.
         autofocus: false,
         overlayBuilderMap: leaderboardOverlays,
-        backgroundBuilder: (_) => ValueListenableBuilder(
-          valueListenable: game.shownSkin,
-          builder: (_, skin, _) => Backdrop(skin),
-        ),
+        backgroundBuilder: (_) => const Backdrop(),
       ),
     ),
   );

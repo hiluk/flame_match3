@@ -6,19 +6,19 @@ import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/material.dart' hide Image;
+import 'package:match3_rules/levels.dart';
 import 'package:match3_rules/match3_rules.dart';
 
-import '../leaderboard/leaderboard_button.dart';
 import '../leaderboard/leaderboard_cubit.dart';
 import '../levels/level_picker.dart';
-import '../skins/skin.dart';
-import '../skins/skin_cubit.dart';
-import '../skins/skin_picker.dart';
 import '../ui/art.dart';
+import '../ui/drawing.dart';
+import '../ui/theme.dart';
 import 'board_view.dart';
 import 'end_panel.dart';
 import 'game_bloc.dart';
 import 'hud.dart';
+import 'tutorial.dart';
 
 /// Не обрезает сцену по краям: тени и затемнение уходят за пределы 400×700.
 class _OpenViewport extends FixedResolutionViewport {
@@ -28,18 +28,17 @@ class _OpenViewport extends FixedResolutionViewport {
   void clip(Canvas canvas) {}
 }
 
+/// Поле, шапка и кнопки. Скрываются, пока открыт экран уровней.
+class _Scene extends PositionComponent with HasVisibility {
+  _Scene(Component content) : super(children: [content]);
+}
+
 /// Сцена: показывает состояние [GameBloc] и сообщает ему о действиях игрока.
 class Match3Game extends FlameGame {
-  Match3Game({
-    required this.bloc,
-    required this.skins,
-    this.leaderboard,
-    this.playSound,
-  }) : shownSkin = ValueNotifier(skins.state),
-       super(camera: CameraComponent(viewport: _OpenViewport()));
+  Match3Game({required this.bloc, this.leaderboard, this.playSound})
+    : super(camera: CameraComponent(viewport: _OpenViewport()));
 
   final GameBloc bloc;
-  final SkinCubit skins;
 
   /// Без адреса сервера таблицы нет, и её кнопки не показываются.
   final LeaderboardCubit? leaderboard;
@@ -50,17 +49,14 @@ class Match3Game extends FlameGame {
   /// Имя слоя, который спрашивает имя до первой партии на рекорд.
   static const nameOverlay = 'name';
 
-  /// Стиль, в котором нарисована сцена. Отстаёт от выбранного, пока грузятся
-  /// картинки и доигрывается ход.
-  final ValueNotifier<Skin> shownSkin;
-  Skin? _loadedSkin;
-  StreamSubscription<Skin>? _skinChanges;
-
   /// Проигрывает файл из assets/audio. Без него игра беззвучна.
   final void Function(String file, double volume)? playSound;
 
+  late _Scene _scene;
   late BoardView board;
   int? _shownLevel;
+  Tutorial? _tutorial;
+  EndPanel? _endPanel;
   late TextComponent _message;
 
   @override
@@ -68,10 +64,9 @@ class Match3Game extends FlameGame {
 
   @override
   Future<void> onLoad() async {
-    await shownSkin.value.load();
+    await loadArt();
     camera.viewfinder.anchor = Anchor.topLeft;
     _build();
-    // Слушатели живут отдельно от сцены, чтобы при смене стиля не пропустить ход.
     await add(
       FlameBlocProvider<GameBloc, GameState>.value(
         value: bloc,
@@ -94,7 +89,6 @@ class Match3Game extends FlameGame {
         ],
       ),
     );
-    _skinChanges = skins.stream.listen(_prepare);
     _askName();
   }
 
@@ -109,139 +103,139 @@ class Match3Game extends FlameGame {
     _askName();
   }
 
-  @override
-  void onRemove() {
-    _skinChanges?.cancel();
-    super.onRemove();
-  }
-
-  Future<void> _prepare(Skin skin) async {
-    await skin.load();
-    if (skins.state == skin) _loadedSkin = skin;
-  }
-
-  @override
-  void update(double dt) {
-    super.update(dt);
-    final skin = _loadedSkin;
-    // Посреди хода фишки ещё движутся, поэтому сцена ждёт его конца.
-    if (skin == null || bloc.state.phase == GamePhase.resolving) return;
-    _loadedSkin = null;
-    if (skin == shownSkin.value) return;
-    shownSkin.value = skin;
-    _build();
-  }
-
   /// Собирает сцену заново. Партия хранится в [bloc] и от этого не меняется.
   void _build() {
-    final skin = shownSkin.value;
-    _shownLevel = bloc.state.level;
+    final GameState(:level, :rules, :grid) = bloc.state;
+    _shownLevel = level;
     world.removeAll(world.children.toList());
-    board = BoardView(
-      skin,
-      onSwipe: (from, to) => bloc.add(SwapRequested(from, to)),
-    );
+    board = BoardView(onSwipe: (from, to) => bloc.add(SwapRequested(from, to)));
     _message = TextComponent(
-      position: Vector2(200, 612),
+      position: Vector2(200, 594),
       anchor: Anchor.center,
-      textRenderer: skin.text(13),
+      textRenderer: textPaint(15),
     );
-    world.add(
+    // Подсказка нужна, пока игрок не прошёл и не пропустил первый уровень.
+    _tutorial = null;
+    if (level == 0 && bloc.stars.isEmpty) {
+      final goal = rules.collect.keys.first;
+      if (findTutorialMove(grid, goal) case final move?) {
+        _tutorial = Tutorial(move, goal: goal, boardPosition: board.position);
+      }
+    }
+    final buttons = <(String, DrawIcon, VoidCallback)>[
+      ('Уровни', drawLevelsIcon, _openLevels),
+      if (leaderboard != null) ('Лидеры', drawLeadersIcon, _openLeaderboard),
+      (
+        'Звук',
+        (canvas, side) =>
+            drawSoundIcon(canvas, side, isMuted: bloc.state.muted),
+        () => bloc.add(const SoundToggled()),
+      ),
+    ];
+    _scene = _Scene(
       FlameBlocProvider<GameBloc, GameState>.value(
         value: bloc,
         children: [
           Label(
-            skin,
-            switch (bloc.state.level) {
-              final level? => 'Уровень ${level + 1}',
-              null => 'Очки',
-            },
-            Vector2(24, 47),
+            level == null ? 'На рекорд' : 'Уровень ${level + 1}',
+            Vector2(24, 30),
+            size: 20,
+            weight: FontWeight.w700,
             anchor: Anchor.centerLeft,
           ),
-          if (bloc.state.rules.score > 0)
-            ScoreGoal(skin, bloc.state.rules)
-          else
-            ...GoalCounter.row(skin, bloc.state.rules),
-          Picture(
-            skin,
-            'moves',
-            position: Vector2(242, 2),
-            size: Vector2.all(176),
-          ),
-          HudText(
-            position: Vector2(330, 78),
-            anchor: Anchor.center,
-            textRenderer: skin.text(36, color: skin.movesInk, bold: true),
-            label: (state) => '${state.movesLeft}',
-          ),
-          Label(skin, 'Ходы', Vector2(330, 110), color: skin.movesInk),
-          Picture(
-            skin,
-            'charge_track',
-            position: Vector2(46, 566),
-            size: Vector2(330, 18),
-          ),
-          FillBar(
-            skin,
-            'charge_fill',
-            position: Vector2(49, 569),
-            size: Vector2(324, 12),
-            value: (state) => state.charge / chargeGoal,
-          ),
-          Picture(
-            skin,
-            'bolt',
-            position: Vector2(12, 552),
-            size: Vector2.all(46),
-          ),
+          if (rules.score > 0) ScoreGoal(rules) else ...GoalCounter.row(rules),
+          MovesCounter(),
+          if (_tutorial == null) ..._chargeBar(),
           // Поверх шкал: ракеты вылетают за край поля.
           board,
+          ?_tutorial,
           _message,
-          SoundButton(skin),
-          SkinButton(skin, onPressed: _openPicker),
-          LevelsButton(skin, onPressed: _openLevels),
-          if (leaderboard != null)
-            LeaderboardButton(skin, onPressed: _openLeaderboard),
+          for (final (i, (label, icon, onPressed)) in buttons.indexed)
+            NavButton(
+              label,
+              index: i,
+              count: buttons.length,
+              draw: icon,
+              onPressed: onPressed,
+            ),
         ],
       ),
     );
+    world.add(_scene);
     _start(bloc.state);
     if (bloc.state.phase.isOver) _showEnd(bloc.state);
   }
 
-  void _openPicker() => world.add(
-    SkinPicker(shownSkin.value, selected: skins.state, onSelect: skins.select),
-  );
-
-  void _openLevels() => world.add(
-    LevelPicker(
-      shownSkin.value,
-      stars: bloc.stars,
-      current: bloc.state.level,
-      onSelect: (level) => bloc.add(GameStarted(level)),
+  static List<Component> _chargeBar() => [
+    FillBar(
+      position: Vector2(58, 546),
+      size: Vector2(318, 8),
+      value: (state) => state.charge / chargeGoal,
     ),
-  );
+    Bolt(position: Vector2(20, 535), size: Vector2.all(30)),
+  ];
+
+  /// После первого удачного хода подсказка уступает место шкале заряда.
+  void _endTutorial() {
+    final tutorial = _tutorial;
+    if (tutorial == null) return;
+    _tutorial = null;
+    tutorial.parent!.addAll(_chargeBar());
+    tutorial.removeFromParent();
+  }
+
+  /// Экран уровней занимает место сцены, поэтому она на это время скрыта.
+  void _openLevels() {
+    _scene.isVisible = false;
+    world.add(
+      LevelPicker(
+        stars: bloc.stars,
+        current: bloc.state.level,
+        onClose: () => _scene.isVisible = true,
+        onSelect: (level) => bloc.add(GameStarted(level)),
+      ),
+    );
+  }
 
   void _openLeaderboard() {
     leaderboard?.refresh();
     overlays.add(leaderboardOverlay);
   }
 
+  /// Начинает партию на рекорд из таблицы лидеров. Идущую не прерывает.
+  void playRecord() {
+    overlays.remove(leaderboardOverlay);
+    final GameState(:level, :phase) = bloc.state;
+    if (level != null || phase.isOver) bloc.add(const GameStarted(null));
+  }
+
   void _start(GameState state) {
+    _endPanel?.removeFromParent();
+    _endPanel = null;
     board.reset(state.grid, ice: state.ice);
-    _say(switch (state.ice.values) {
-      final layers when layers.isEmpty => 'Меняйте соседние фишки свайпом',
-      final layers when layers.any((count) => count > 1) =>
-        'Тёмный лёд тает со второго раза',
-      _ => 'Убирайте фишки на льду, и он растает',
-    });
+    _say(_iceHint(state));
+  }
+
+  /// Лёд объясняется один раз: на первом уровне, где он встретился.
+  String _iceHint(GameState state) {
+    final GameState(:level, :rules) = state;
+    if (level == null || level < bloc.stars.length) return '';
+    bool isNew(bool Function(String line) matches) =>
+        rules.ice.any(matches) &&
+        !levels.take(level).any((level) => level.ice.any(matches));
+    if (isNew((line) => line.contains('2'))) {
+      return 'Двойной лёд раскрывается со второго раза';
+    }
+    return isNew((line) => line.contains('1'))
+        ? 'Убирайте фигурки на льду, и он раскроется'
+        : '';
   }
 
   Future<void> _playTurn(Turn turn) async {
     final (:first, :second, :steps) = turn;
     var score = bloc.state.score;
     _say('');
+    if (steps.isNotEmpty) _endTutorial();
     await board.animateSwap(first, second, returns: steps.isEmpty);
     for (final step in steps) {
       bloc.add(StepShown(step));
@@ -271,7 +265,7 @@ class Match3Game extends FlameGame {
     };
     _say(text, scale: 1 + 0.12 * intensity(step));
     if (step.multiplier > 1) {
-      world.add(MultiplierBadge(shownSkin.value, step.multiplier));
+      world.add(MultiplierBadge(step.multiplier));
     }
     if (step.effect != null) {
       _play('charge');
@@ -307,8 +301,7 @@ class Match3Game extends FlameGame {
   void _showEnd(GameState state) {
     final isRecordGame = state.level == null;
     world.add(
-      EndPanel(
-        shownSkin.value,
+      _endPanel = EndPanel(
         state,
         onEvent: bloc.add,
         onLeaderboard: isRecordGame && leaderboard != null

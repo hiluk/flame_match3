@@ -6,13 +6,12 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
 import 'package:match3_rules/match3_rules.dart';
 
-import '../skins/skin.dart';
 import '../ui/art.dart';
 import 'board_geometry.dart';
 
 /// Две ракеты разлетаются от [cell] к краям поля и оставляют луч.
 /// Координаты отсчитываются от угла поля.
-List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
+List<Component> lineShot(Cell cell, Bonus bonus, GemColor color) {
   final horizontal = bonus == Bonus.row;
   final center = cellCenter(cell.row, cell.col);
   final index = horizontal ? cell.col : cell.row;
@@ -22,18 +21,17 @@ List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
     final path = cellSize * cells * (forward ? 1 : -1);
     // На картинках ракеты смотрят вправо и вверх, обратная — отражение.
     final flipped = horizontal ? !forward : forward;
-    return SpriteComponent(
-      sprite: skin.gem(color, bonus),
+    return Piece(
+      color,
+      bonus: bonus,
+      side: pieceSide,
       position: center.clone(),
-      size: Vector2.all(gemTile),
       scale: !flipped
           ? Vector2.all(1)
           : horizontal
           ? Vector2(-1, 1)
           : Vector2(1, -1),
-      anchor: Anchor.center,
       priority: 3,
-      paint: smoothPaint(),
       children: [
         MoveEffect.by(
           horizontal ? Vector2(path, 0) : Vector2(0, path),
@@ -47,15 +45,10 @@ List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
   return [
     rocket(forward: true),
     rocket(forward: false),
-    Picture(
-        skin,
-        'beam',
-        position: horizontal
+    _Beam(
+        horizontal
             ? Vector2(boardSide / 2, center.y)
             : Vector2(center.x, boardSide / 2),
-        size: Vector2(boardSide, cellSize),
-        anchor: Anchor.center,
-        priority: 2,
       )
       ..angle = horizontal ? 0 : pi / 2
       ..scale = Vector2(0, 1)
@@ -70,6 +63,27 @@ List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
         RemoveEffect(delay: 0.45),
       ]),
   ];
+}
+
+/// Светлая полоса вдоль линии, края прозрачные.
+class _Beam extends PositionComponent {
+  _Beam(Vector2 center)
+    : super(
+        position: center,
+        size: Vector2(boardSide, cellSize * 0.8),
+        anchor: Anchor.center,
+        priority: 2,
+      );
+
+  late final _paint = Paint()
+    ..shader = const LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(0x00FFFFFF), Color(0xE6FFFFFF), Color(0x00FFFFFF)],
+    ).createShader(size.toRect());
+
+  @override
+  void render(Canvas canvas) => canvas.drawRect(size.toRect(), _paint);
 }
 
 /// Вспышка и расходящееся кольцо бомбы или заряда.
@@ -112,7 +126,7 @@ class Explosion extends PositionComponent {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 14 * fade
-        ..color = Color.fromRGBO(124, 92, 245, 0.7 * fade),
+        ..color = Color.fromRGBO(255, 255, 255, 0.8 * fade),
     );
   }
 }

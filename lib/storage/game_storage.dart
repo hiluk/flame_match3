@@ -17,8 +17,7 @@ class GameStorage {
   }
 
   static const _playerKey = 'match3.player', _nameKey = 'match3.name';
-  static const _bestKey = 'match3.best', _skinKey = 'match3.skin';
-  static const _starsKey = 'match3.stars';
+  static const _bestKey = 'match3.best', _starsKey = 'match3.stars';
 
   final SharedPreferencesWithCache? _prefs;
 
@@ -31,7 +30,7 @@ class GameStorage {
   static Future<GameStorage> open() async => GameStorage(
     await SharedPreferencesWithCache.create(
       cacheOptions: const SharedPreferencesWithCacheOptions(
-        allowList: {_playerKey, _nameKey, _bestKey, _skinKey, _starsKey},
+        allowList: {_playerKey, _nameKey, _bestKey, _starsKey},
       ),
     ),
   );
@@ -39,10 +38,6 @@ class GameStorage {
   String? get name => playerName(_prefs?.getString(_nameKey) ?? '');
 
   void saveName(String name) => _write(_nameKey, name);
-
-  String? get skin => _prefs?.getString(_skinKey);
-
-  void saveSkin(String skin) => _write(_skinKey, skin);
 
   /// Рекорд игрока. Порядок тот же, что в таблице лидеров.
   Result? get best => _best;
