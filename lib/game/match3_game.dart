@@ -230,11 +230,12 @@ class Match3Game extends FlameGame {
 
   void _start(GameState state) {
     board.reset(state.grid, ice: state.ice);
-    _say(
-      state.ice.isEmpty
-          ? 'Меняйте соседние фишки свайпом'
-          : 'Убирайте фишки на льду, и он растает',
-    );
+    _say(switch (state.ice.values) {
+      final layers when layers.isEmpty => 'Меняйте соседние фишки свайпом',
+      final layers when layers.any((count) => count > 1) =>
+        'Тёмный лёд тает со второго раза',
+      _ => 'Убирайте фишки на льду, и он растает',
+    });
   }
 
   Future<void> _playTurn(Turn turn) async {

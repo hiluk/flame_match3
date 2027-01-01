@@ -127,10 +127,9 @@ class EndPanel extends PositionComponent {
 
   /// Чего не хватило до победы.
   String _missing() {
-    int total(Map<Object, int> left) =>
-        left.values.fold(0, (sum, count) => sum + count);
     final points = state.rules.score - state.score;
-    final gems = total(state.toCollect), ice = total(state.ice);
+    final gems = state.toCollect.values.fold(0, (sum, count) => sum + count);
+    final ice = state.ice.length;
     return 'Осталось: ${[if (points > 0) 'очков $points', if (gems > 0) 'фишек $gems', if (ice > 0) 'льда $ice'].join(', ')}';
   }
 

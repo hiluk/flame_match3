@@ -240,6 +240,68 @@ void main() {
     }
   });
 
+  for (final (index, level) in levels.indexed) {
+    testWidgets('уровень ${index + 1}: цели совпадают с полем', (tester) async {
+      await tester.runAsync(Skin.soft.load);
+      final storage = GameStorage();
+      for (var passed = 0; passed < index; passed++) {
+        storage.saveStars(passed, 1);
+      }
+      final bloc = GameBloc(storage, rng: Random(1), level: index);
+      addTearDown(bloc.close);
+      final game = Match3Game(bloc: bloc, skins: SkinCubit(GameStorage()));
+      await tester.pumpWidget(GameWidget(game: game));
+      await tester.pump();
+      await tester.pump();
+
+      /// Клетки льда, которые видит игрок, и сколько в них слоёв.
+      Map<Cell, int> shownIce() => {
+        for (final tile in game.board.descendants().whereType<IceTile>())
+          (row: tile.position.y ~/ 52, col: tile.position.x ~/ 52): tile.layers,
+      };
+      List<String> shownGoals() => [
+        for (final goal in game.world.descendants().whereType<GoalCounter>())
+          goal.children.whereType<TextComponent>().single.text,
+      ];
+      // У выполненной цели вместо числа галочка.
+      String left(int count) => count == 0 ? '' : '$count';
+
+      expect(shownIce(), {
+        for (var row = 0; row < level.ice.length; row++)
+          for (var col = 0; col < boardSize; col++)
+            if (level.ice[row][col] != '.')
+              (row: row, col: col): int.parse(level.ice[row][col]),
+      });
+      expect(shownGoals(), [
+        for (final count in level.collect.values) '$count',
+        if (level.ice.isNotEmpty) '${shownIce().length}',
+      ]);
+
+      final toCollect = {...level.collect};
+      while (!bloc.state.phase.isOver) {
+        final (a, b) = validMoves(bloc.state.grid).first;
+        bloc.add(SwapRequested(a, b));
+        await tester.pump(const Duration(milliseconds: 16));
+        // В нулевом звене фишки только меняются и остаются на поле.
+        for (final step in bloc.state.turn!.steps.where((s) => s.chain > 0)) {
+          for (final gem in step.removed) {
+            if (toCollect[gem.color] case final count? when count > 0) {
+              toCollect[gem.color] = count - 1;
+            }
+          }
+        }
+        while (bloc.state.phase == GamePhase.resolving) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(shownIce(), bloc.state.ice);
+        expect(shownGoals(), [
+          for (final count in toCollect.values) left(count),
+          if (level.ice.isNotEmpty) left(shownIce().length),
+        ]);
+      }
+    });
+  }
+
   testWidgets('с последнего уровня можно перейти к партии на рекорд', (
     tester,
   ) async {

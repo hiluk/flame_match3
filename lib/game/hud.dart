@@ -125,8 +125,8 @@ class GoalCounter extends PositionComponent
       if (rules.ice.isNotEmpty)
         (
           icon: IceTile(layers: 1)..anchor = Anchor.center,
-          left: (GameState state) =>
-              state.ice.values.fold(0, (sum, layers) => sum + layers),
+          // Клетки, а не слои: число должно сходиться с тем, что видно на поле.
+          left: (GameState state) => state.ice.length,
         ),
     ];
     return [
