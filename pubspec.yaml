@@ -1,5 +1,5 @@
 name: flame_match3
-description: "Match-3 prototype built with Flutter and Flame."
+description: "Match-3 game built with Flutter and Flame."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -37,6 +37,7 @@ dependencies:
   flutter_bloc: ^9.1.1
   shared_preferences: ^2.5.5
   http: ^1.6.0
+  web: ^1.1.1
   match3_rules:
     path: packages/match3_rules
 
@@ -70,7 +71,6 @@ flutter:
     - assets/audio/
     - assets/images/soft/
     - assets/images/glass/
-    - assets/images/flat/
     - assets/images/paper/
     # Шрифт загружается вместе со своим стилем, поэтому раздела fonts нет.
     - assets/fonts/

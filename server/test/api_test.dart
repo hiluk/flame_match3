@@ -28,6 +28,9 @@ Map<String, Object?> body(Replay replay, {String name = 'Анна'}) => {
   ...replayToJson(replay),
 };
 
+List<Map<String, Object?>> top(Object? json) =>
+    ((json! as Map<String, Object?>)['top']! as List<Object?>).cast();
+
 void main() {
   late HttpServer server;
   late Database db;
@@ -45,7 +48,7 @@ void main() {
     db.dispose();
   });
 
-  Future<(int, dynamic, HttpHeaders)> send(
+  Future<(int, Object?, HttpHeaders)> send(
     String method, {
     Object? json,
     String? player,
@@ -73,7 +76,7 @@ void main() {
       player: anna,
     );
     expect(status, 200);
-    expect(json['top'], [
+    expect(top(json), [
       {
         'rank': 1,
         'name': 'Анна',
@@ -83,7 +86,7 @@ void main() {
       },
     ]);
     final (_, seen, _) = await send('GET', player: boris);
-    expect(seen['top'].single['isYou'], isFalse);
+    expect(top(seen).single['isYou'], isFalse);
     expect(jsonEncode(seen), isNot(contains(anna)));
   });
 
@@ -103,9 +106,15 @@ void main() {
     final expected = [best(0), best(1)]..sort(compare);
     final (_, json, _) = await send('GET');
     expect(
-      [for (final row in json['top']) (row['moves'], row['score'])],
+      [for (final row in top(json)) (row['moves'], row['score'])],
       [for (final r in expected) (r.moves.length, replayScore(r))],
     );
+  });
+
+  test('партия без версии правил считается сыгранной по первой', () async {
+    final json = body(play(1))..remove('rules');
+    final (status, _, _) = await send('POST', json: json, player: anna);
+    expect(status, rulesVersion == 1 ? 200 : 409);
   });
 
   test('имя меняется и без нового рекорда', () async {
@@ -116,7 +125,7 @@ void main() {
       json: body(replay, name: ' Аня\n'),
       player: anna,
     );
-    expect(json['top'].single['name'], 'Аня');
+    expect(top(json).single['name'], 'Аня');
   });
 
   test('игрок ниже десятого места видит свою строку', () async {
@@ -131,9 +140,9 @@ void main() {
       'GET',
       player: last.single['player'] as String,
     );
-    expect(json['top'], hasLength(11));
-    expect(json['top'].last, containsPair('rank', 15));
-    expect(json['top'].last, containsPair('isYou', true));
+    expect(top(json), hasLength(11));
+    expect(top(json).last, containsPair('rank', 15));
+    expect(top(json).last, containsPair('isYou', true));
   });
 
   test('подделанные и неверные партии отклоняются', () async {
@@ -168,6 +177,7 @@ void main() {
           'moves': List.filled(21, [0, 0, 0, 1]),
         },
       ),
+      (409, {...body(replay), 'rules': rulesVersion + 1}),
       (400, {...body(replay), 'seed': -1}),
       (400, body(replay, name: ' \u200b ')),
       (400, body(replay, name: 'я' * 17)),
@@ -181,7 +191,7 @@ void main() {
     expect((await send('POST', json: body(replay))).$1, 400);
     expect((await send('GET', player: "' OR 1=1")).$1, 400);
     expect((await send('GET', path: '/')).$1, 404);
-    expect((await send('GET')).$2['top'], isEmpty);
+    expect(top((await send('GET')).$2), isEmpty);
   });
 
   test('CORS открыт только указанным сайтам', () async {

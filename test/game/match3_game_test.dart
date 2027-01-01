@@ -3,14 +3,18 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flame_match3/game/board_view.dart';
+import 'package:flame_match3/game/end_panel.dart';
 import 'package:flame_match3/game/game_bloc.dart';
+import 'package:flame_match3/game/hud.dart';
+import 'package:flame_match3/game/ice_view.dart';
 import 'package:flame_match3/game/match3_game.dart';
 import 'package:flame_match3/skins/skin.dart';
 import 'package:flame_match3/skins/skin_cubit.dart';
 import 'package:flame_match3/skins/skin_picker.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flame_match3/storage/game_storage.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:match3_rules/levels.dart';
 import 'package:match3_rules/match3_rules.dart';
 
 void main() {
@@ -133,7 +137,7 @@ void main() {
         score: 0,
         charge: 0,
         shots: [
-          (cell: (row: 0, col: 0), bonus: Bonus.color, color: GemColor.red),
+          (cell: (row: 0, col: 0), bonus: Bonus.bomb, color: GemColor.red),
           for (var row = 0; row < 5; row++)
             (cell: (row: row, col: 1), bonus: Bonus.row, color: GemColor.blue),
         ],
@@ -230,10 +234,58 @@ void main() {
     // Строки идут по порядку стилей.
     for (final skin in Skin.values.reversed) {
       if (!isOpen()) await tap(60, 666);
-      await tap(200, 278 + 64.0 * skin.index);
+      await tap(200, 286 + 80.0 * skin.index);
       expect(isOpen(), isFalse);
       expect(game.shownSkin.value, skin);
     }
+  });
+
+  testWidgets('с последнего уровня можно перейти к партии на рекорд', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(Skin.soft.load);
+    final storage = GameStorage();
+    for (var level = 0; level < levels.length; level++) {
+      storage.saveStars(level, 1);
+    }
+    final bloc = GameBloc(storage, rng: Random(1), level: levels.length - 1);
+    addTearDown(bloc.close);
+    final game = Match3Game(bloc: bloc, skins: SkinCubit(GameStorage()));
+    await tester.pumpWidget(GameWidget(game: game));
+    await tester.pump();
+    await tester.pump();
+    Iterable<T> shown<T>() => game.world.descendants().whereType<T>();
+    Set<Cell> ice() => {
+      for (final tile in game.board.descendants().whereType<IceTile>())
+        (row: tile.position.y ~/ 52, col: tile.position.x ~/ 52),
+    };
+    expect(ice(), hasLength(49));
+
+    for (var tries = 0; bloc.state.phase != GamePhase.won; tries++) {
+      expect(tries, lessThan(60), reason: 'уровень не выигрывается');
+      if (bloc.state.phase.isOver) bloc.add(const RestartRequested());
+      await tester.pump(const Duration(milliseconds: 16));
+      while (!bloc.state.phase.isOver) {
+        final (a, b) = validMoves(bloc.state.grid).last;
+        bloc.add(SwapRequested(a, b));
+        do {
+          await tester.pump(const Duration(milliseconds: 50));
+        } while (bloc.state.phase == GamePhase.resolving);
+        expect(ice(), bloc.state.ice.keys.toSet());
+      }
+    }
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tapAt(const Offset(200, 450));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(bloc.state.level, isNull);
+    expect(shown<EndPanel>(), isEmpty);
+    expect(shown<ScoreGoal>(), hasLength(1));
+    expect(shown<IceTile>(), isEmpty);
   });
 
   test('обычный ход не получает яркого отклика', () {

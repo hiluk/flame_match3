@@ -45,7 +45,8 @@ class GameLogger extends BlocObserver {
   }
 
   void _logStart(GameState state) => log(
-    'Новая партия: зерно ${state.replay.seed}, цель $goalScore, ходов ${state.movesLeft}, '
+    '${_mode(state)}: зерно ${state.replay.seed}, цель ${_goal(state.rules)}, '
+    'ходов ${state.movesLeft}, '
     'заряд ${state.charge}/$chargeGoal',
   );
 
@@ -56,23 +57,38 @@ class GameLogger extends BlocObserver {
       log('Обмен $swap: совпадения нет, ход не потрачен');
       return;
     }
-    log('Ход ${movesPerGame - after.movesLeft}: $swap');
+    log('Ход ${after.rules.moves - after.movesLeft}: $swap');
     var score = before.score;
     for (final step in steps) {
       log('  ${_step(step, gained: step.score - score)}');
       score = step.score;
     }
     log(
-      '  Итог хода: +${score - before.score}, счёт $score/$goalScore, '
+      '  Итог хода: +${score - before.score}, счёт ${_score(after, score)}, '
       'осталось ходов ${after.movesLeft}',
     );
   }
 
   void _logEnd(GameState state) => log(
     '${state.phase == GamePhase.won ? 'Победа' : 'Поражение'}: '
-    'счёт ${state.score}/$goalScore, '
-    'сделано ходов ${movesPerGame - state.movesLeft}',
+    'счёт ${_score(state, state.score)}, '
+    'сделано ходов ${state.rules.moves - state.movesLeft}',
   );
+
+  static String _mode(GameState state) => switch (state.level) {
+    final level? => 'Уровень ${level + 1}',
+    null => 'Новая партия',
+  };
+
+  static String _score(GameState state, int score) =>
+      state.rules.score == 0 ? '$score' : '$score/${state.rules.score}';
+
+  static String _goal(Level rules) => [
+    if (rules.score > 0) '${rules.score}',
+    for (final MapEntry(key: color, value: count) in rules.collect.entries)
+      '${color.name} $count',
+    if (rules.ice.isNotEmpty) 'лёд',
+  ].join(' + ');
 
   String _step(CascadeStep step, {required int gained}) {
     final fired = step.removed.where((gem) => gem.bonus != null);

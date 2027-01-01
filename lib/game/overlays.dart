@@ -17,5 +17,6 @@ final leaderboardOverlays = <String, OverlayWidgetBuilder<Match3Game>>{
       game.leaderboard!.rename(name);
       game.overlays.remove(Match3Game.nameOverlay);
     },
+    onSkip: () => game.overlays.remove(Match3Game.nameOverlay),
   ),
 };

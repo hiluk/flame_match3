@@ -13,6 +13,23 @@ List<List<Gem>> stuckGrid() => [
 ];
 
 void main() {
+  test('изменение правил требует новой версии', () {
+    var hash = 0;
+    for (var seed = 0; seed < 50; seed++) {
+      final game = Match3(Random(seed));
+      while (game.status == GameStatus.playing) {
+        final (a, b) = validMoves(game.grid).last;
+        game.swap(a, b);
+      }
+      hash = (hash * 31 + game.score + game.movesLeft) % 1000003;
+    }
+    expect(
+      (rulesVersion, hash),
+      (2, 508069),
+      reason: 'Увеличьте rulesVersion и запишите новую пару',
+    );
+  });
+
   test('новое поле без готовых рядов и с доступным ходом', () {
     for (var seed = 0; seed < 200; seed++) {
       final grid = Match3(Random(seed)).grid;
@@ -95,10 +112,6 @@ void main() {
     ).swap((row: 3, col: 3), (row: 3, col: 4)).first;
   }
 
-  int count(GemColor color) => [
-    for (final row in stuckGrid()) ...row,
-  ].where((gem) => gem.color == color).length;
-
   // В клетках (3, 3) и (3, 4) по раскладке стоят purple и red.
   test('два линейных бонуса очищают крест', () {
     for (final (a, b) in [
@@ -116,40 +129,70 @@ void main() {
     }
   });
 
-  test('цветная бомба убирает цвет соседа', () {
-    final step = swapPair(Gem(GemColor.purple, Bonus.color), Gem(GemColor.red));
-    expect(step.removed, hasLength(count(GemColor.red) + 1));
-    expect(
-      step.removed.where((gem) => gem.bonus == null).map((gem) => gem.color),
-      everyElement(GemColor.red),
-    );
+  /// Исчезли ровно клетки 3×3 вокруг [center].
+  void expectBombed(CascadeStep step, List<List<Gem>> grid, Cell center) {
+    expect(step.removed.toSet(), {
+      for (final (row, line) in grid.indexed)
+        for (final (col, gem) in line.indexed)
+          if ((row - center.row).abs() <= 1 && (col - center.col).abs() <= 1)
+            gem,
+    });
+  }
+
+  test('бомба убирает только клетки вокруг себя', () {
+    for (final (from, to) in [
+      ((row: 3, col: 3), (row: 3, col: 4)),
+      // В углу взрыв обрезан краями поля.
+      ((row: 0, col: 1), (row: 0, col: 0)),
+    ]) {
+      final grid = stuckGrid();
+      final bomb = Gem(grid[from.row][from.col].color, Bonus.bomb);
+      grid[from.row][from.col] = bomb;
+      final step = Match3.from(grid, Random(1)).swap(from, to).first;
+      grid[from.row][from.col] = grid[to.row][to.col];
+      grid[to.row][to.col] = bomb;
+      expectBombed(step, grid, to);
+    }
   });
 
-  test('цветная бомба с линией повторяет линию в каждой фишке цвета', () {
+  test('бомба срабатывает и в ряду', () {
+    final grid = stuckGrid();
+    grid[6][1] = Gem(GemColor.red, Bonus.bomb);
+    grid[6][0] = Gem(GemColor.red);
+    grid[5][2] = Gem(GemColor.red);
+    grid[6][2] = Gem(GemColor.blue);
+    grid[6][3] = Gem(GemColor.yellow);
+    final step = Match3.from(
+      grid,
+      Random(1),
+    ).swap((row: 5, col: 2), (row: 6, col: 2)).first;
+    expectBombed(step, grid, (row: 6, col: 1));
+  });
+
+  test('бомба с ракетой взрывается, а ракета очищает свою линию', () {
     final step = swapPair(
-      Gem(GemColor.purple, Bonus.color),
+      Gem(GemColor.purple, Bonus.bomb),
       Gem(GemColor.red, Bonus.row),
     );
-    // Красные есть в каждой строке, поэтому исчезает всё поле.
-    expect(step.removed, hasLength(boardSize * boardSize));
-    // Ракета вылетает из каждой красной фишки, бомба взрывается один раз.
-    final fired = step.shots.map((shot) => shot.bonus).toList();
-    expect(fired.where((bonus) => bonus == Bonus.color), hasLength(1));
+    expect(step.removed, hasLength(boardSize + 2 * 3));
     expect(
-      fired.where((bonus) => bonus == Bonus.row),
-      hasLength(count(GemColor.red)),
+      step.shots.map((shot) => (shot.cell, shot.bonus)),
+      unorderedEquals([
+        ((row: 3, col: 4), Bonus.bomb),
+        ((row: 3, col: 3), Bonus.row),
+      ]),
     );
   });
 
-  test('две цветные бомбы очищают поле', () {
+  test('две бомбы очищают поле', () {
     final step = swapPair(
-      Gem(GemColor.purple, Bonus.color),
-      Gem(GemColor.red, Bonus.color),
+      Gem(GemColor.purple, Bonus.bomb),
+      Gem(GemColor.red, Bonus.bomb),
     );
     expect(step.removed, hasLength(boardSize * boardSize));
   });
 
-  test('пять в ряд дают цветную бомбу', () {
+  test('пять в ряд дают бомбу', () {
     final grid = stuckGrid();
     for (final col in [0, 1, 3, 4]) {
       grid[6][col] = Gem(GemColor.red);
@@ -161,7 +204,7 @@ void main() {
       grid,
       Random(1),
     ).swap((row: 5, col: 2), (row: 6, col: 2)).first;
-    expect(step.created.keys.single.bonus, Bonus.color);
+    expect(step.created.keys.single.bonus, Bonus.bomb);
   });
 
   test('полная шкала запускает каждый из эффектов и тратит заряд', () {

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Не даёт отправить код, который не прошёл проверки.
+# Включить: git config core.hooksPath .githooks
+set -euo pipefail
+
+pushes_code=false
+while read -r _ local_sha _ _; do
+  [[ $local_sha =~ ^0+$ ]] || pushes_code=true
+done
+$pushes_code || exit 0
+
+if ! command -v flutter >/dev/null; then
+  echo 'pre-push: Flutter не найден, проверки не запускались. Их выполнит только CI.' >&2
+  exit 0
+fi
+
+# Проверяются файлы на диске, поэтому они должны совпадать с отправляемым.
+if [[ -n $(git status --porcelain) ]]; then
+  echo 'pre-push: есть незакоммиченные изменения. Закоммитьте или уберите их через git stash -u.' >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel)
+# Flutter сам вызывает git, и переменные этого репозитория его путают.
+unset $(git rev-parse --local-env-vars)
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+echo 'pre-push: проверяю код...' >&2
+if ! "$root/tool/check.sh" >"$log" 2>&1; then
+  tail -n 60 "$log" >&2
+  echo 'pre-push: проверки не прошли, код не отправлен. Исправьте причину и повторите.' >&2
+  exit 1
+fi
+echo 'pre-push: проверки пройдены.' >&2

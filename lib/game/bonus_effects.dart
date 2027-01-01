@@ -23,7 +23,7 @@ List<Component> lineShot(Skin skin, Cell cell, Bonus bonus, GemColor color) {
     // На картинках ракеты смотрят вправо и вверх, обратная — отражение.
     final flipped = horizontal ? !forward : forward;
     return SpriteComponent(
-      sprite: skin.flight(color, bonus),
+      sprite: skin.gem(color, bonus),
       position: center.clone(),
       size: Vector2.all(gemTile),
       scale: !flipped

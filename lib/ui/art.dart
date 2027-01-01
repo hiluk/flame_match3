@@ -115,6 +115,21 @@ class Veil extends RectangleComponent {
       );
 }
 
+/// Затемнение, которое не пропускает касания и свайпы к полю.
+class Shade extends Veil with TapCallbacks, DragCallbacks {
+  Shade(super.skin, {required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  void onTapUp(TapUpEvent event) => onPressed();
+}
+
+/// Не пропускает касания внутри окна: они его не закрывают.
+class Shield extends PositionComponent with TapCallbacks, DragCallbacks {
+  Shield() : super(position: Vector2(40, 190), size: Vector2(320, 330));
+}
+
 /// Белое окно с полями под тень: видимая часть 320×330 от точки (40, 190).
 Picture window(Skin skin) => Picture(
   skin,

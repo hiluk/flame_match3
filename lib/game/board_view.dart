@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flame/components.dart';
@@ -11,11 +12,15 @@ import '../skins/skin.dart';
 import '../ui/art.dart';
 import 'board_geometry.dart';
 import 'bonus_effects.dart';
+import 'ice_view.dart';
 
 /// Сила отклика от 0 до 5. Обычный ход её не получает: яркие эффекты
 /// заметны, пока они редкие.
 int intensity(CascadeStep step) =>
     step.chain == 0 ? 0 : min(5, step.chain - 1 + step.removed.length ~/ 7);
+
+/// Вспышка накрывает те же клетки 3×3, которые очищает взрыв.
+const _blastRadius = 1.9 * cellSize;
 
 /// Поле: фишки, их анимации и свайпы.
 class BoardView extends PositionComponent with DragCallbacks {
@@ -25,6 +30,7 @@ class BoardView extends PositionComponent with DragCallbacks {
   final Skin skin;
   final void Function(Cell from, Cell to) onSwipe;
   final _gems = <Gem, GemView>{};
+  final _ice = IceView();
 
   /// Обрезает фишки, которые ещё падают из-за верхнего края.
   final _clip = ClipComponent.rectangle(size: Vector2.all(boardSide));
@@ -36,10 +42,12 @@ class BoardView extends PositionComponent with DragCallbacks {
   Future<void> onLoad() => addAll([
     // На картинке вокруг поля рамка и тень.
     Picture(skin, 'board', position: Vector2.all(-80), size: Vector2.all(524)),
+    _ice,
     _clip,
   ]);
 
-  void reset(List<List<Gem>> grid) {
+  void reset(List<List<Gem>> grid, {Map<Cell, int> ice = const {}}) {
+    _ice.show(ice);
     _clip.removeAll(_gems.values);
     _gems.clear();
     for (final (row, line) in grid.indexed) {
@@ -77,14 +85,16 @@ class BoardView extends PositionComponent with DragCallbacks {
     }
     for (final (:cell, :bonus, :color) in step.shots) {
       final center = cellCenter(cell.row, cell.col);
-      addAll(
-        bonus == Bonus.color
-            ? [Explosion(center, radius: 2.6 * cellSize)]
-            : lineShot(skin, cell, bonus, color),
+      unawaited(
+        addAll(
+          bonus == Bonus.bomb
+              ? [Explosion(center, radius: _blastRadius)]
+              : lineShot(skin, cell, bonus, color),
+        ),
       );
     }
     if (step.blast case final cell?) {
-      add(Explosion(cellCenter(cell.row, cell.col), radius: 1.9 * cellSize));
+      add(Explosion(cellCenter(cell.row, cell.col), radius: _blastRadius));
     }
     if (gained > 0) _celebrate(removed, gained, power);
     await _run([
@@ -99,6 +109,7 @@ class BoardView extends PositionComponent with DragCallbacks {
         ),
     ]);
     _clip.removeAll(removed);
+    _ice.show(step.ice);
 
     final moves = <(GemView, Effect)>[];
     for (var col = 0; col < boardSize; col++) {
@@ -241,7 +252,7 @@ class GemView extends SpriteComponent {
         canvas.translate(shift, 0);
       case Bonus.column:
         canvas.translate(0, shift);
-      case Bonus.color || null:
+      case Bonus.bomb || null:
     }
     super.render(canvas);
   }

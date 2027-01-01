@@ -1,6 +1,12 @@
 import 'dart:math';
 
+/// Версия правил. Увеличивается с каждым изменением, от которого записанная
+/// партия переигрывается иначе: по ней сервер отличает старую партию от поддельной.
+const rulesVersion = 2;
+
 const boardSize = 7;
+
+/// Ходы и цель партии на рекорд. У уровней они свои, см. [Level].
 const movesPerGame = 20;
 const goalScore = 4000;
 const pointsPerGem = 10;
@@ -15,8 +21,9 @@ const startCharge = 15;
 
 enum GemColor { red, yellow, green, blue, purple }
 
-/// Что фишка очищает, когда исчезает: строку, столбец или весь свой цвет.
-enum Bonus { row, column, color }
+/// Что фишка очищает, когда исчезает: строку, столбец
+/// или клетки 3×3 вокруг себя.
+enum Bonus { row, column, bomb }
 
 /// Случайный эффект полной шкалы: взрыв 3×3, один цвет целиком
 /// или превращение трёх фишек в бонусные.
@@ -48,6 +55,47 @@ bool _isOnBoard(Cell cell) =>
     cell.col >= 0 &&
     cell.col < boardSize;
 
+/// Условия партии: сколько дано ходов и чего за них добиться.
+/// Для победы нужны все цели сразу.
+class Level {
+  const Level({
+    required this.moves,
+    this.score = 0,
+    this.collect = const {},
+    this.ice = const [],
+    this.twoStars = 0,
+    this.threeStars = 0,
+  });
+
+  /// Партия на рекорд: только её результат идёт в таблицу лидеров.
+  static const record = Level(moves: movesPerGame, score: goalScore);
+
+  final int moves;
+  final int score;
+
+  /// Сколько фишек каждого цвета собрать.
+  final Map<GemColor, int> collect;
+
+  /// Строки поля: цифра — сколько слоёв льда в клетке, точка — льда нет.
+  final List<String> ice;
+
+  /// Сколько ходов сберечь на две и на три звезды.
+  final int twoStars, threeStars;
+
+  /// Звёзды за победу с запасом [movesLeft] ходов.
+  int stars(int movesLeft) => movesLeft >= threeStars
+      ? 3
+      : movesLeft >= twoStars
+      ? 2
+      : 1;
+
+  Map<Cell, int> get _iceCells => {
+    for (final (row, line) in ice.indexed)
+      for (final (col, layers) in line.split('').indexed)
+        (row: row, col: col): ?int.tryParse(layers),
+  };
+}
+
 /// Сравнивается по ссылке: сцена узнаёт по ней, какая фишка куда упала.
 class Gem {
   Gem(this.color, [this.bonus]);
@@ -68,6 +116,8 @@ class CascadeStep {
     required this.chain,
     required this.score,
     required this.charge,
+    this.toCollect = const {},
+    this.ice = const {},
     this.effect,
     this.shots = const [],
     this.blast,
@@ -91,6 +141,12 @@ class CascadeStep {
   /// Заряд шкалы после этого звена, может превышать [chargeGoal].
   final int charge;
 
+  /// Сколько фишек каждого цвета осталось собрать после этого звена.
+  final Map<GemColor, int> toCollect;
+
+  /// Слои льда, оставшиеся после этого звена.
+  final Map<Cell, int> ice;
+
   /// Эффект шкалы, вызвавший это звено.
   final ChargeEffect? effect;
 
@@ -102,27 +158,48 @@ class CascadeStep {
 }
 
 class Match3 {
-  Match3(this._rng) : _grid = _newGrid(_rng);
+  Match3(Random rng, [Level level = Level.record])
+    : this._(_newGrid(rng), rng, level);
 
   /// Поле с заданной раскладкой.
-  Match3.from(List<List<Gem>> grid, this._rng)
-    : _grid = [
-        for (final row in grid) [...row],
-      ];
+  Match3.from(List<List<Gem>> grid, Random rng, [Level level = Level.record])
+    : this._(
+        [
+          for (final row in grid) [...row],
+        ],
+        rng,
+        level,
+      );
 
+  Match3._(this._grid, this._rng, this.level)
+    : movesLeft = level.moves,
+      _toCollect = {...level.collect},
+      _ice = level._iceCells;
+
+  final Level level;
   final Random _rng;
   List<List<Gem>> _grid;
 
   int score = 0;
-  int movesLeft = movesPerGame;
+  int movesLeft;
   int charge = startCharge;
+
+  /// Достигнутые цели отсюда удаляются.
+  final Map<GemColor, int> _toCollect;
+  final Map<Cell, int> _ice;
+
+  Map<GemColor, int> get toCollect => {..._toCollect};
+
+  Map<Cell, int> get ice => {..._ice};
 
   List<List<Gem>> get grid => [
     for (final row in _grid) [...row],
   ];
 
   GameStatus get status {
-    if (score >= goalScore) return GameStatus.won;
+    if (score >= level.score && _toCollect.isEmpty && _ice.isEmpty) {
+      return GameStatus.won;
+    }
     return movesLeft > 0 ? GameStatus.playing : GameStatus.lost;
   }
 
@@ -143,7 +220,7 @@ class Match3 {
         chain: 1,
         swapped: {a, b},
         extra: combo.cells,
-        spent: combo.cells.isEmpty ? const {} : {a, b},
+        spent: combo.spent,
         shots: combo.shots,
       ),
     ];
@@ -196,45 +273,36 @@ class Match3 {
       chain: 0,
       score: score,
       charge: charge,
+      toCollect: toCollect,
+      ice: ice,
     );
   }
 
   /// Клетки, которые очищает обмен бонусных фишек, уже стоящих на новых местах,
   /// и бонусы, которые для этого срабатывают. Пусто, если комбинации нет.
-  ({Set<Cell> cells, List<Shot> shots}) _combo(Cell a, Cell b) {
+  /// Бонусы вне [spent] срабатывают сами, как задетые.
+  ({Set<Cell> cells, List<Shot> shots, Set<Cell> spent}) _combo(
+    Cell a,
+    Cell b,
+  ) {
     final first = _at(a), second = _at(b);
-    if (!isCombo(first, second)) return (cells: const {}, shots: const []);
-    final bombs = [
-      for (final cell in [a, b])
-        if (_at(cell).bonus == Bonus.color) _shot(cell, Bonus.color),
-    ];
-    if (bombs.length == 2) {
-      return (cells: {for (final cell in _cells) cell}, shots: bombs);
+    if (!isCombo(first, second)) {
+      return (cells: const {}, shots: const [], spent: const {});
     }
-    if (bombs.isEmpty) {
+    if (first.bonus == Bonus.bomb && second.bonus == Bonus.bomb) {
       return (
-        cells: {..._row(b.row), ..._column(b.col)},
-        shots: [_shot(b, Bonus.row), _shot(b, Bonus.column)],
+        cells: _cells.toSet(),
+        shots: [_shot(a, Bonus.bomb), _shot(b, Bonus.bomb)],
+        spent: {a, b},
       );
     }
-    // Бомба убирает цвет соседа, а его линия повторяется в каждой такой фишке.
-    final other = first.bonus == Bonus.color ? second : first;
-    final targets = _ofColor(other.color).toList();
+    if (first.bonus == Bonus.bomb || second.bonus == Bonus.bomb) {
+      return (cells: {a, b}, shots: const [], spent: const {});
+    }
     return (
-      cells: {
-        a,
-        b,
-        for (final cell in targets) ...[
-          cell,
-          if (other.bonus == Bonus.row) ..._row(cell.row),
-          if (other.bonus == Bonus.column) ..._column(cell.col),
-        ],
-      },
-      shots: [
-        ...bombs,
-        if (other.bonus case final line?)
-          for (final cell in targets) _shot(cell, line),
-      ],
+      cells: {..._row(b.row), ..._column(b.col)},
+      shots: [_shot(b, Bonus.row), _shot(b, Bonus.column)],
+      spent: {a, b},
     );
   }
 
@@ -251,10 +319,7 @@ class Match3 {
           chain: chain,
           effect: effect,
           blast: (row: row, col: col),
-          extra: {
-            for (var i = -1; i <= 1; i++)
-              for (var j = -1; j <= 1; j++) (row: row + i, col: col + j),
-          },
+          extra: _around((row: row, col: col)).toSet(),
         );
       case ChargeEffect.color:
         final target = _cells.elementAt(_rng.nextInt(boardSize * boardSize));
@@ -288,6 +353,8 @@ class Match3 {
           chain: 0,
           score: score,
           charge: charge,
+          toCollect: toCollect,
+          ice: ice,
           effect: effect,
         );
     }
@@ -314,7 +381,7 @@ class Match3 {
       // Два ряда могут пересечься в этой клетке, а фишка в ней одна.
       if (created.containsValue(cell)) continue;
       final bonus = run.length >= 5
-          ? Bonus.color
+          ? Bonus.bomb
           : run.first.row == run.last.row
           ? Bonus.row
           : Bonus.column;
@@ -335,8 +402,8 @@ class Match3 {
           queue.addAll(_row(cell.row));
         case Bonus.column:
           queue.addAll(_column(cell.col));
-        case Bonus.color:
-          queue.addAll(_ofColor(_at(cell).color));
+        case Bonus.bomb:
+          queue.addAll(_around(cell));
         case null:
       }
     }
@@ -344,6 +411,10 @@ class Match3 {
     final removed = [for (final cell in cleared) _at(cell)];
     score += cleared.length * pointsPerGem * min(chain, maxMultiplier);
     charge += cleared.length;
+    for (final cell in cleared) {
+      _countDown(_toCollect, _at(cell).color);
+      _countDown(_ice, cell);
+    }
     _drop(cleared, created);
     return CascadeStep(
       removed: removed,
@@ -352,6 +423,8 @@ class Match3 {
       chain: chain,
       score: score,
       charge: charge,
+      toCollect: toCollect,
+      ice: ice,
       effect: effect,
       shots: fired,
       blast: blast,
@@ -385,6 +458,16 @@ class Match3 {
       _cells.where((cell) => _at(cell).color == color);
 }
 
+void _countDown<K>(Map<K, int> left, K key) {
+  final count = left[key];
+  if (count == null) return;
+  if (count == 1) {
+    left.remove(key);
+  } else {
+    left[key] = count - 1;
+  }
+}
+
 Iterable<Cell> get _cells sync* {
   for (var row = 0; row < boardSize; row++) {
     yield* _row(row);
@@ -397,11 +480,17 @@ Iterable<Cell> _row(int row) =>
 Iterable<Cell> _column(int col) =>
     Iterable.generate(boardSize, (row) => (row: row, col: col));
 
+/// Квадрат 3×3 с серединой в [center], обрезанный краями поля.
+Iterable<Cell> _around(Cell center) => _cells.where(
+  (cell) =>
+      (cell.row - center.row).abs() <= 1 && (cell.col - center.col).abs() <= 1,
+);
+
 /// Срабатывает ли обмен сам по себе, без ряда: два бонуса
-/// или цветная бомба с любой фишкой.
+/// или бомба с любой фишкой.
 bool isCombo(Gem a, Gem b) =>
-    a.bonus == Bonus.color ||
-    b.bonus == Bonus.color ||
+    a.bonus == Bonus.bomb ||
+    b.bonus == Bonus.bomb ||
     (a.bonus != null && b.bonus != null);
 
 /// Все ряды из трёх и более фишек одного цвета.
