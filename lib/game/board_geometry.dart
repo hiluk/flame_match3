@@ -1,10 +1,10 @@
 import 'package:flame/components.dart';
 import 'package:match3_rules/match3_rules.dart';
 
-const cellSize = 52.0;
+const cellSize = 50.0;
 
-/// Плитка фишки на листе шире клетки: в неё входит тень.
-const gemTile = 64.0;
+/// Сторона фигурки без тени.
+const pieceSide = 39.0;
 
 const boardSide = cellSize * boardSize;
 
