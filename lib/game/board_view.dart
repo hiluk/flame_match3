@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flame/components.dart';
@@ -84,10 +85,12 @@ class BoardView extends PositionComponent with DragCallbacks {
     }
     for (final (:cell, :bonus, :color) in step.shots) {
       final center = cellCenter(cell.row, cell.col);
-      addAll(
-        bonus == Bonus.bomb
-            ? [Explosion(center, radius: _blastRadius)]
-            : lineShot(skin, cell, bonus, color),
+      unawaited(
+        addAll(
+          bonus == Bonus.bomb
+              ? [Explosion(center, radius: _blastRadius)]
+              : lineShot(skin, cell, bonus, color),
+        ),
       );
     }
     if (step.blast case final cell?) {

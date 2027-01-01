@@ -1,3 +1,5 @@
+// Скрипт для терминала, вывод и есть его результат.
+// ignore_for_file: avoid_print
 import 'dart:math';
 
 import 'package:slot_rules/slot_math.dart';
