@@ -1,6 +1,7 @@
 import 'package:bloc/bloc.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
+import 'package:match3_rules/levels.dart';
 
 import 'audio/sound_player.dart';
 import 'game/game_bloc.dart';
@@ -22,7 +23,7 @@ Future<void> main() async {
   const logger = GameLogger();
   Bloc.observer = logger;
   final storage = await _openStorage(logger);
-  final bloc = GameBloc(storage);
+  final bloc = GameBloc(storage, level: _firstLevel(storage));
   final leaderboard = _leaderboardUrl.isEmpty
       ? null
       : LeaderboardCubit(
@@ -54,6 +55,12 @@ Future<void> main() async {
       ),
     ),
   );
+}
+
+/// Первый непройденный уровень. Когда пройдены все, остаётся партия на рекорд.
+int? _firstLevel(GameStorage storage) {
+  final next = storage.stars.length;
+  return next < levels.length ? next : null;
 }
 
 Future<GameStorage> _openStorage(GameLogger logger) async {

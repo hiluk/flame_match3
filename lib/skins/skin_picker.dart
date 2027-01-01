@@ -48,10 +48,10 @@ class SkinPicker extends PositionComponent {
   Future<void> onLoad() async {
     await Future.wait([for (final option in Skin.values) option.loadGems()]);
     await addAll([
-      _Shade(skin, onPressed: removeFromParent),
+      Shade(skin, onPressed: removeFromParent),
       window(skin),
       // Касания внутри окна его не закрывают.
-      _Shield(),
+      Shield(),
       Label(
         skin,
         'Стиль',
@@ -80,20 +80,6 @@ class SkinPicker extends PositionComponent {
         ),
     ]);
   }
-}
-
-/// Затемнение, которое не пропускает касания и свайпы к полю.
-class _Shade extends Veil with TapCallbacks, DragCallbacks {
-  _Shade(super.skin, {required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  void onTapUp(TapUpEvent event) => onPressed();
-}
-
-class _Shield extends PositionComponent with TapCallbacks, DragCallbacks {
-  _Shield() : super(position: Vector2(40, 190), size: Vector2(320, 330));
 }
 
 class _Option extends PositionComponent with TapCallbacks {

@@ -10,6 +10,7 @@ import 'package:match3_rules/match3_rules.dart';
 
 import '../leaderboard/leaderboard_button.dart';
 import '../leaderboard/leaderboard_cubit.dart';
+import '../levels/level_picker.dart';
 import '../skins/skin.dart';
 import '../skins/skin_cubit.dart';
 import '../skins/skin_picker.dart';
@@ -46,7 +47,7 @@ class Match3Game extends FlameGame {
   /// Имя слоя с таблицей лидеров поверх сцены.
   static const leaderboardOverlay = 'leaderboard';
 
-  /// Имя слоя, который спрашивает имя до первой партии.
+  /// Имя слоя, который спрашивает имя до первой партии на рекорд.
   static const nameOverlay = 'name';
 
   /// Стиль, в котором нарисована сцена. Отстаёт от выбранного, пока грузятся
@@ -88,16 +89,24 @@ class Match3Game extends FlameGame {
                 previous.replay.seed != state.replay.seed,
             // У другого уровня другие цели, и сцену надо собрать заново.
             onNewState: (state) =>
-                state.level == _shownLevel ? _start(state) : _build(),
+                state.level == _shownLevel ? _start(state) : _startOther(),
           ),
         ],
       ),
     );
     _skinChanges = skins.stream.listen(_prepare);
-    if (leaderboard case final leaderboard?
-        when leaderboard.state.name == null) {
-      overlays.add(nameOverlay);
-    }
+    _askName();
+  }
+
+  /// Имя нужно только таблице, а в неё попадают лишь партии на рекорд.
+  void _askName() {
+    if (bloc.state.level != null || leaderboard == null) return;
+    if (leaderboard!.state.name == null) overlays.add(nameOverlay);
+  }
+
+  void _startOther() {
+    _build();
+    _askName();
   }
 
   @override
@@ -191,6 +200,7 @@ class Match3Game extends FlameGame {
           _message,
           SoundButton(skin),
           SkinButton(skin, onPressed: _openPicker),
+          LevelsButton(skin, onPressed: _openLevels),
           if (leaderboard != null)
             LeaderboardButton(skin, onPressed: _openLeaderboard),
         ],
@@ -204,6 +214,15 @@ class Match3Game extends FlameGame {
     SkinPicker(shownSkin.value, selected: skins.state, onSelect: skins.select),
   );
 
+  void _openLevels() => world.add(
+    LevelPicker(
+      shownSkin.value,
+      stars: bloc.stars,
+      current: bloc.state.level,
+      onSelect: (level) => bloc.add(GameStarted(level)),
+    ),
+  );
+
   void _openLeaderboard() {
     leaderboard?.refresh();
     overlays.add(leaderboardOverlay);
@@ -211,7 +230,11 @@ class Match3Game extends FlameGame {
 
   void _start(GameState state) {
     board.reset(state.grid, ice: state.ice);
-    _say('Меняйте соседние фишки свайпом');
+    _say(
+      state.ice.isEmpty
+          ? 'Меняйте соседние фишки свайпом'
+          : 'Убирайте фишки на льду, и он растает',
+    );
   }
 
   Future<void> _playTurn(Turn turn) async {

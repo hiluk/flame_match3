@@ -181,12 +181,15 @@ void main() {
     );
   });
 
-  Future<(GameBloc, LeaderboardCubit)> openGame(WidgetTester tester) async {
+  Future<(GameBloc, LeaderboardCubit)> openGame(
+    WidgetTester tester, {
+    int? level,
+  }) async {
     tester.view.physicalSize = const Size(400, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.runAsync(Skin.soft.load);
-    final bloc = GameBloc(storage, rng: Random(3));
+    final bloc = GameBloc(storage, rng: Random(3), level: level);
     addTearDown(bloc.close);
     final cubit = LeaderboardCubit(api(), storage);
     addTearDown(cubit.close);
@@ -237,6 +240,23 @@ void main() {
     expect(requests, isEmpty);
     await cubit.rename('Анна');
     expect(posts(), hasLength(1));
+  });
+
+  testWidgets('на уровне имя не спрашивается, а партия на рекорд спросит', (
+    tester,
+  ) async {
+    final (bloc, _) = await openGame(tester, level: 0);
+    expect(find.text('Как вас зовут?'), findsNothing);
+    await tester.tapAt(const Offset(160, 666));
+    await settle(tester);
+    // Второй уровень ещё закрыт.
+    await tester.tapAt(const Offset(140, 288));
+    await settle(tester);
+    expect(bloc.state.level, 0);
+    await tester.tapAt(const Offset(200, 460));
+    await settle(tester);
+    expect(bloc.state.level, isNull);
+    expect(find.text('Как вас зовут?'), findsOneWidget);
   });
 
   testWidgets('имя спрашивается до партии, и результат уходит сам', (
