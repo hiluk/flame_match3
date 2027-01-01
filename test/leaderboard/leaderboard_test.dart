@@ -8,9 +8,8 @@ import 'package:flame_match3/game/match3_game.dart';
 import 'package:flame_match3/game/overlays.dart';
 import 'package:flame_match3/leaderboard/leaderboard_api.dart';
 import 'package:flame_match3/leaderboard/leaderboard_cubit.dart';
-import 'package:flame_match3/skins/skin.dart';
-import 'package:flame_match3/skins/skin_cubit.dart';
 import 'package:flame_match3/storage/game_storage.dart';
+import 'package:flame_match3/ui/art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -188,17 +187,13 @@ void main() {
     tester.view.physicalSize = const Size(400, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.runAsync(Skin.soft.load);
+    await tester.runAsync(loadArt);
     final bloc = GameBloc(storage, rng: Random(3), level: level);
     addTearDown(bloc.close);
     final cubit = LeaderboardCubit(api(), storage);
     addTearDown(cubit.close);
     bloc.results.listen(cubit.finishGame);
-    final game = Match3Game(
-      bloc: bloc,
-      skins: SkinCubit(GameStorage()),
-      leaderboard: cubit,
-    );
+    final game = Match3Game(bloc: bloc, leaderboard: cubit);
     await tester.pumpWidget(
       MaterialApp(
         home: GameWidget(game: game, overlayBuilderMap: leaderboardOverlays),
@@ -224,7 +219,7 @@ void main() {
 
     final (a, b) = validMoves(bloc.state.grid).first;
     Offset center(Cell cell) =>
-        Offset(18 + 52 * (cell.col + 0.5), 176 + 52 * (cell.row + 0.5));
+        Offset(25 + 50 * (cell.col + 0.5), 162 + 50 * (cell.row + 0.5));
     await tester.dragFrom(center(a), center(b) - center(a));
     await settle(tester);
     expect(bloc.state.turn, isNotNull);
@@ -247,13 +242,13 @@ void main() {
   ) async {
     final (bloc, _) = await openGame(tester, level: 0);
     expect(find.text('Как вас зовут?'), findsNothing);
-    await tester.tapAt(const Offset(160, 666));
+    await tester.tapAt(const Offset(80, 650));
     await settle(tester);
     // Второй уровень ещё закрыт.
-    await tester.tapAt(const Offset(140, 288));
+    await tester.tapAt(const Offset(127, 410));
     await settle(tester);
     expect(bloc.state.level, 0);
-    await tester.tapAt(const Offset(200, 460));
+    await tester.tapAt(const Offset(200, 610));
     await settle(tester);
     expect(bloc.state.level, isNull);
     expect(find.text('Как вас зовут?'), findsOneWidget);
@@ -265,7 +260,7 @@ void main() {
     final (bloc, _) = await openGame(tester);
 
     expect(find.text('Как вас зовут?'), findsOneWidget);
-    await tester.tapAt(const Offset(200, 100));
+    await tester.tapAt(const Offset(200, 600));
     await tester.tap(find.text('Начать'));
     await tester.dragFrom(const Offset(44, 540), const Offset(52, 0));
     await settle(tester);
@@ -294,14 +289,23 @@ void main() {
     expect(jsonDecode(posts().single.body), containsPair('name', 'Анна'));
 
     // Ссылка в окне итога. Имя можно сменить в таблице.
-    await tester.tapAt(const Offset(200, 499));
+    final second = tester
+        .widget<GameWidget<Match3Game>>(find.byType(GameWidget<Match3Game>))
+        .game!
+        .world
+        .descendants()
+        .whereType<SheetButton>()
+        .singleWhere((button) => !button.isPrimary)
+        .absoluteCenter;
+    await tester.tapAt(Offset(second.x, second.y));
     await settle(tester);
     expect(find.text('Таблица лидеров'), findsOneWidget);
-    expect(find.text('4100'), findsOneWidget);
     expect(find.text('12 ходов'), findsOneWidget);
+    await tester.tap(find.byTooltip('Сменить имя'));
+    await settle(tester);
     await tester.enterText(find.byType(TextField), 'Аня');
     await tester.pump();
-    await tester.tap(find.byTooltip('Сохранить имя'));
+    await tester.tap(find.text('Сохранить'));
     await settle(tester);
     expect(jsonDecode(posts().last.body), containsPair('name', 'Аня'));
     expect(tester.takeException(), isNull);

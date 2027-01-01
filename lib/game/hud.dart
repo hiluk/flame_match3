@@ -2,16 +2,15 @@ import 'dart:math';
 
 import 'package:flame/components.dart';
 import 'package:flame/effects.dart';
-import 'package:flame/events.dart';
 import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/material.dart' hide Image;
 import 'package:match3_rules/match3_rules.dart';
 
-import '../skins/skin.dart';
 import '../ui/art.dart';
-import 'board_geometry.dart';
+import '../ui/drawing.dart';
+import '../ui/texts.dart';
+import '../ui/theme.dart';
 import 'game_bloc.dart';
-import 'ice_view.dart';
 
 /// Надпись, которая следит за состоянием партии.
 class HudText extends TextComponent
@@ -35,16 +34,12 @@ class HudText extends TextComponent
 /// Полоса, которая плавно догоняет состояние партии.
 class FillBar extends PositionComponent
     with FlameBlocReader<GameBloc, GameState> {
-  FillBar(
-    Skin skin,
-    String name, {
-    required super.position,
-    required super.size,
-    required this.value,
-  }) : _sprite = skin.sprite(name);
+  FillBar({required super.position, required super.size, required this.value});
+
+  static final _track = Paint()..color = Palette.track;
+  static final _fill = Paint()..color = Palette.yellow;
 
   final double Function(GameState state) value;
-  final Sprite _sprite;
   double _shown = 0;
 
   @override
@@ -54,101 +49,143 @@ class FillBar extends PositionComponent
   }
 
   @override
+  void render(Canvas canvas) => canvas
+    ..drawRect(size.toRect(), _track)
+    ..drawRect(Rect.fromLTWH(0, 0, width * _shown, height), _fill);
+}
+
+/// Сколько ходов осталось. Последние ходы стоят на красном листе.
+class MovesCounter extends Component with FlameBlocReader<GameBloc, GameState> {
+  static const _lastMoves = 3;
+  static final _number = textPaint(72, weight: FontWeight.w800);
+  static final _word = textPaint(15);
+  static final _lastNumber = textPaint(
+    60,
+    weight: FontWeight.w800,
+    color: Colors.white,
+  );
+  static final _lastWord = textPaint(
+    15,
+    weight: FontWeight.w600,
+    color: Colors.white,
+  );
+
+  @override
   void render(Canvas canvas) {
-    canvas.clipRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, width * _shown, height),
-        Radius.circular(height / 2),
-      ),
+    final moves = bloc.state.movesLeft;
+    final word = movesWord(moves);
+    if (moves > _lastMoves) {
+      _number.render(
+        canvas,
+        '$moves',
+        Vector2(376, 48),
+        anchor: Anchor.centerRight,
+      );
+      _word.render(canvas, word, Vector2(376, 95), anchor: Anchor.centerRight);
+      return;
+    }
+    canvas
+      ..save()
+      ..translate(286, 14);
+    drawSheet(
+      canvas,
+      const Size(98, 108),
+      color: Palette.red,
+      fold: 16,
+      foldColor: Palette.redFold,
     );
-    _sprite.render(canvas, size: size);
+    _lastNumber.render(
+      canvas,
+      '$moves',
+      Vector2(49, 42),
+      anchor: Anchor.center,
+    );
+    _lastWord.render(canvas, word, Vector2(49, 82), anchor: Anchor.center);
+    canvas.restore();
   }
 }
 
 /// Цель по очкам: счёт, шкала и сколько нужно набрать.
 class ScoreGoal extends PositionComponent {
-  ScoreGoal(Skin skin, Level rules)
+  ScoreGoal(Level rules)
     : super(
         children: [
           HudText(
-            position: Vector2(22, 84),
+            position: Vector2(24, 70),
             anchor: Anchor.centerLeft,
-            textRenderer: skin.text(skin.scoreSize, bold: true),
+            textRenderer: textPaint(44, weight: FontWeight.w800),
             label: (state) => '${state.score}',
           ),
-          Picture(
-            skin,
-            'progress_track',
-            position: Vector2(24, 124),
-            size: Vector2(236, 14),
-          ),
           FillBar(
-            skin,
-            'progress_fill',
-            position: Vector2(27, 127),
-            size: Vector2(230, 8),
+            position: Vector2(24, 102),
+            size: Vector2(210, 12),
             value: (state) => state.score / rules.score,
           ),
           Label(
-            skin,
-            '${rules.score}',
-            Vector2(260, 151),
-            anchor: Anchor.centerRight,
+            'из ${rules.score} очков',
+            Vector2(24, 129),
+            anchor: Anchor.centerLeft,
           ),
         ],
       );
 }
 
-/// Цель «собрать и растопить»: картинка и сколько осталось.
+/// Цель «собрать и раскрыть»: картинка и сколько осталось.
 class GoalCounter extends PositionComponent
     with FlameBlocListenable<GameBloc, GameState> {
-  GoalCounter(
-    this.skin, {
+  GoalCounter._({
     required super.position,
     required this.icon,
     required this.left,
+    this.isOnly = false,
   });
 
-  /// По фишке на каждый цвет, за ними лёд.
-  static List<GoalCounter> row(Skin skin, Level rules) {
+  /// По фигурке на каждый цвет, за ними лёд.
+  static List<GoalCounter> row(Level rules) {
+    final hasDouble = rules.ice.any((line) => line.contains('2'));
+    final isOnly = rules.collect.isEmpty;
     final goals = [
       for (final color in rules.collect.keys)
         (
-          icon: SpriteComponent(
-            sprite: skin.gem(color),
-            size: Vector2.all(gemTile),
-            anchor: Anchor.center,
-            paint: smoothPaint(),
-          ),
+          icon: Piece(color, side: 52) as PositionComponent,
           left: (GameState state) => state.toCollect[color] ?? 0,
         ),
       if (rules.ice.isNotEmpty)
         (
-          icon: IceTile(layers: 1)..anchor = Anchor.center,
-          left: (GameState state) =>
-              state.ice.values.fold(0, (sum, layers) => sum + layers),
+          icon: DrawnIcon(
+            (canvas, side) => drawIceIcon(canvas, side, hasDouble: hasDouble),
+            side: isOnly ? 60 : 52,
+            position: Vector2.zero(),
+          ),
+          // Клетки, а не слои: число должно сходиться с тем, что видно на поле.
+          left: (GameState state) => state.ice.length,
         ),
     ];
     return [
       for (final (i, (:icon, :left)) in goals.indexed)
-        GoalCounter(
-          skin,
-          position: Vector2(48 + 76.0 * i, 88),
+        GoalCounter._(
+          position: Vector2(50 + 68.0 * i, isOnly ? 80 : 74),
           icon: icon,
           left: left,
+          isOnly: isOnly,
         ),
     ];
   }
 
-  final Skin skin;
   final PositionComponent icon;
   final int Function(GameState state) left;
+
+  /// Единственная цель крупнее: число справа от картинки, под ним двойной лёд.
+  final bool isOnly;
+
   late final TextComponent _count = TextComponent(
-    position: Vector2(0, 40),
-    anchor: Anchor.center,
-    textRenderer: skin.text(18, bold: true),
+    position: isOnly ? Vector2(46, -12) : Vector2(0, 45),
+    anchor: isOnly ? Anchor.centerLeft : Anchor.center,
+    textRenderer: textPaint(isOnly ? 42 : 24, weight: FontWeight.w800),
   );
-  bool _done = false;
+  static final _double = textPaint(15);
+  bool _isDone = false;
+  int _doubles = 0;
 
   @override
   Future<void> onLoad() => addAll([icon, _count]);
@@ -162,68 +199,56 @@ class GoalCounter extends PositionComponent
   void _show(GameState state) {
     final count = left(state);
     _count.text = count == 0 ? '' : '$count';
-    _done = count == 0;
+    _isDone = count == 0;
+    _doubles = state.ice.values.where((layers) => layers > 1).length;
   }
 
-  /// Галочка на месте числа. В шрифтах стилей её нет.
+  /// Галочка на месте числа: в шрифте её нет.
   @override
   void render(Canvas canvas) {
-    if (!_done) return;
-    canvas.drawPath(
-      Path()
-        ..moveTo(-9, 40)
-        ..lineTo(-2, 47)
-        ..lineTo(10, 33),
-      Paint()
-        ..color = skin.ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
+    if (_isDone) {
+      canvas
+        ..save()
+        ..translate(isOnly ? 48 : -13, isOnly ? -20 : 32);
+      drawCheckIcon(canvas, isOnly ? 40 : 26);
+      canvas.restore();
+    } else if (isOnly && _doubles > 0) {
+      _double.render(
+        canvas,
+        'двойных $_doubles',
+        Vector2(46, 21),
+        anchor: Anchor.centerLeft,
+      );
+    }
   }
-}
-
-class SoundButton extends PositionComponent
-    with TapCallbacks, FlameBlocReader<GameBloc, GameState> {
-  SoundButton(Skin skin)
-    : _on = skin.sprite('sound_on'),
-      _off = skin.sprite('sound_off'),
-      super(position: Vector2(334, 642), size: Vector2.all(48));
-
-  final Sprite _on, _off;
-
-  @override
-  void onTapDown(TapDownEvent event) => bloc.add(const SoundToggled());
-
-  @override
-  void render(Canvas canvas) => (bloc.state.muted ? _off : _on).render(
-    canvas,
-    // Поля картинки заняты тенью.
-    position: Vector2.all(-16),
-    size: Vector2.all(80),
-    overridePaint: smoothPaint(),
-  );
 }
 
 /// Множитель звена, появляется под полем.
-class MultiplierBadge extends Picture {
-  MultiplierBadge(Skin skin, int multiplier)
+class MultiplierBadge extends PositionComponent {
+  MultiplierBadge(int multiplier)
     : super(
-        skin,
-        'chain_x$multiplier',
-        position: Vector2(162, 658),
-        size: Vector2(150, 90),
+        position: Vector2(346, 594),
+        size: Vector2(52, 32),
         anchor: Anchor.center,
+        priority: 5,
+        children: [
+          Label(
+            '×$multiplier',
+            Vector2(26, 16),
+            size: 20,
+            weight: FontWeight.w800,
+          ),
+          ScaleEffect.to(
+            Vector2.zero(),
+            EffectController(duration: 0.15, startDelay: 0.75),
+          ),
+          RemoveEffect(delay: 0.9),
+        ],
       ) {
-    scale = Vector2.zero();
-    addAll([
-      popIn(),
-      ScaleEffect.to(
-        Vector2.zero(),
-        EffectController(duration: 0.15, startDelay: 0.75),
-      ),
-      RemoveEffect(delay: 0.9),
-    ]);
+    popIn(this);
   }
+
+  @override
+  void render(Canvas canvas) =>
+      drawSheet(canvas, size.toSize(), color: Palette.yellow);
 }

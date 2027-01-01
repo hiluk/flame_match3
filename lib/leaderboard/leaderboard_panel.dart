@@ -1,213 +1,492 @@
-import 'package:flame/flame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:match3_rules/leaderboard_rules.dart';
+import 'package:match3_rules/match3_rules.dart';
 
-import '../skins/skin.dart';
+import '../ui/backdrop.dart';
+import '../ui/drawing.dart';
 import '../ui/texts.dart';
+import '../ui/theme.dart';
 import 'leaderboard_api.dart';
 import 'leaderboard_cubit.dart';
 
-class LeaderboardPanel extends StatelessWidget {
+/// Экран таблицы лидеров.
+class LeaderboardPanel extends StatefulWidget {
   const LeaderboardPanel({
     super.key,
-    required this.skin,
     required this.cubit,
     required this.onClose,
+    required this.onPlay,
   });
 
-  /// Сколько строк видно без прокрутки.
-  static const _visibleRows = 7;
-
-  final Skin skin;
   final LeaderboardCubit cubit;
   final VoidCallback onClose;
 
+  /// Закрывает таблицу и начинает партию на рекорд.
+  final VoidCallback onPlay;
+
   @override
-  Widget build(BuildContext context) => _Window(
-    skin: skin,
-    onTapOutside: onClose,
-    child: BlocBuilder<LeaderboardCubit, LeaderboardState>(
-      bloc: cubit,
-      builder: (context, state) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _header(),
-          _NameForm(
-            // После сохранения поле строится заново.
-            key: ValueKey(state.name),
-            name: state.name,
-            onSubmit: cubit.rename,
-            builder: (controller, submit) => _NameField(
-              skin: skin,
-              controller: controller,
-              onSubmit: submit,
-              suffixIcon: IconButton(
-                tooltip: 'Сохранить имя',
-                onPressed: submit,
-                icon: Icon(Icons.check, color: skin.windowInk),
+  State<LeaderboardPanel> createState() => _LeaderboardPanelState();
+}
+
+class _LeaderboardPanelState extends State<LeaderboardPanel> {
+  bool _isRenaming = false;
+
+  void _setRenaming({required bool isRenaming}) =>
+      setState(() => _isRenaming = isRenaming);
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      const Positioned.fill(child: Backdrop()),
+      _Scene(
+        child: BlocBuilder<LeaderboardCubit, LeaderboardState>(
+          bloc: widget.cubit,
+          builder: (context, state) => Stack(
+            children: [
+              Positioned(
+                left: 24,
+                top: 22,
+                child: Text(
+                  'Таблица лидеров',
+                  style: textStyle(28, weight: FontWeight.w800),
+                ),
               ),
-            ),
+              Positioned(
+                left: 340,
+                top: 14,
+                child: IconButton(
+                  onPressed: widget.onClose,
+                  tooltip: 'Закрыть',
+                  iconSize: 24,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
+                  ),
+                  icon: const CustomPaint(
+                    size: Size.square(24),
+                    painter: _IconPainter(drawCloseIcon),
+                  ),
+                ),
+              ),
+              // Прежняя таблица остаётся на экране, пока грузится новая.
+              if (state.status == LeaderboardStatus.failed)
+                _failure()
+              else if (state.top.isEmpty)
+                Positioned.fill(
+                  child: Center(
+                    child: state.status == LeaderboardStatus.loading
+                        ? const CircularProgressIndicator(color: Palette.ink)
+                        : const Text('Пока никого. Станьте первым!'),
+                  ),
+                )
+              else
+                ..._table(state.top),
+              if (state.status != LeaderboardStatus.failed) ...[
+                Positioned(
+                  left: 24,
+                  top: 562,
+                  width: 352,
+                  height: 44,
+                  child: _nameLine(state),
+                ),
+                Positioned(
+                  left: 20,
+                  top: 612,
+                  child: _SheetButton(
+                    'Играть на рекорд',
+                    width: 360,
+                    onPressed: widget.onPlay,
+                  ),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 8),
-          Expanded(child: _table(state)),
-        ],
+        ),
+      ),
+      if (_isRenaming)
+        NamePanel(
+          name: widget.cubit.state.name,
+          submitText: 'Сохранить',
+          skipText: 'Отмена',
+          onSubmit: (name) {
+            widget.cubit.rename(name);
+            _setRenaming(isRenaming: false);
+          },
+          onSkip: () => _setRenaming(isRenaming: false),
+        ),
+    ],
+  );
+
+  Widget _failure() => Positioned(
+    left: 20,
+    top: 190,
+    child: _Sheet(
+      size: const Size(360, 260),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(
+          children: [
+            const SizedBox(height: 52),
+            Text(
+              'Таблица не загрузилась',
+              style: textStyle(22, weight: FontWeight.w800),
+            ),
+            const SizedBox(height: 10),
+            Text('Проверьте интернет', style: textStyle(16)),
+            const SizedBox(height: 36),
+            _SheetButton(
+              'Повторить',
+              width: 304,
+              onPressed: widget.cubit.refresh,
+            ),
+          ],
+        ),
       ),
     ),
   );
 
-  Widget _header() => Row(
-    children: [
-      const Expanded(
+  /// Сколько не хватает до призового места и имя, которое можно сменить.
+  Widget _nameLine(LeaderboardState state) {
+    final name = state.name;
+    if (name == null) {
+      return TextButton(
+        onPressed: () => _setRenaming(isRenaming: true),
         child: Text(
-          'Таблица лидеров',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          'Назовите себя, чтобы попасть в таблицу',
+          style: textStyle(
+            15,
+            weight: FontWeight.w600,
+          ).copyWith(decoration: TextDecoration.underline),
+        ),
+      );
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Text(
+            _standing(state.top) ?? 'Вы играете как $name',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle(16, weight: FontWeight.w600),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Сменить имя',
+          onPressed: () => _setRenaming(isRenaming: true),
+          icon: const Icon(Icons.edit, size: 18, color: Palette.ink),
+        ),
+      ],
+    );
+  }
+
+  static String? _standing(List<Leader> top) {
+    final you = top.where((leader) => leader.isYou).firstOrNull;
+    if (you == null) return null;
+    if (you.rank <= _Podium.places) return 'Ваше место: ${you.rank}';
+    final third = top[_Podium.places - 1];
+    final moves = you.moves - third.moves;
+    // При равных ходах выше тот, у кого больше очков.
+    return 'До третьего места '
+        '${moves > 0 ? movesText(moves) : '${third.score - you.score} очков'}';
+  }
+
+  List<Widget> _table(List<Leader> top) {
+    final rest = top.skip(_Podium.places).toList();
+    // Своя строка, до которой пришлось бы листать, закреплена внизу.
+    final hidden = rest
+        .skip(_visibleRows)
+        .where((leader) => leader.isYou)
+        .firstOrNull;
+    return [
+      Positioned(
+        left: 24,
+        top: 62,
+        child: Text(
+          '${Level.record.score} очков за меньшее число ходов',
+          style: textStyle(15),
         ),
       ),
-      IconButton(
-        onPressed: onClose,
-        tooltip: 'Закрыть',
-        icon: Icon(Icons.close, color: skin.windowInk),
+      Positioned(
+        left: 20,
+        top: 100,
+        child: _Podium(top.take(_Podium.places).toList()),
       ),
-    ],
-  );
-
-  Widget _table(LeaderboardState state) {
-    // Прежняя таблица остаётся на экране, пока грузится новая.
-    if (state.top.isNotEmpty && state.status != LeaderboardStatus.failed) {
-      // Своя строка, до которой пришлось бы листать, закреплена внизу.
-      final hidden = state.top
-          .where((leader) => leader.isYou && leader.rank > _visibleRows)
-          .firstOrNull;
-      return Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
+      if (rest.isNotEmpty)
+        Positioned(
+          left: 20,
+          top: 282,
+          child: _Sheet(
+            size: const Size(360, 274),
+            child: Column(
               children: [
-                for (final leader in state.top)
-                  if (leader != hidden) _row(leader),
+                _Row(
+                  rank: '',
+                  name: 'Игрок',
+                  moves: 'Ходы',
+                  score: 'Очки',
+                  style: textStyle(14),
+                  height: 36,
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      for (final leader in rest)
+                        if (leader != hidden) _leader(leader),
+                    ],
+                  ),
+                ),
+                if (hidden != null) _leader(hidden),
+                const SizedBox(height: 8),
               ],
             ),
           ),
-          if (hidden != null) _row(hidden),
-        ],
-      );
-    }
-    return Center(
-      child: switch (state.status) {
-        LeaderboardStatus.loading => CircularProgressIndicator(
-          color: skin.windowInk,
         ),
-        LeaderboardStatus.ready => const Text('Пока никого. Станьте первым!'),
-        LeaderboardStatus.failed => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Таблица не загрузилась'),
-            TextButton(
-              onPressed: cubit.refresh,
-              child: Text(
-                'Повторить',
-                style: TextStyle(
-                  fontFamily: skin.font,
-                  color: skin.windowInk,
-                  decoration: TextDecoration.underline,
+    ];
+  }
+
+  /// Сколько строк видно без прокрутки.
+  static const _visibleRows = 5;
+
+  static Widget _leader(Leader leader) => _Row(
+    rank: '${leader.rank}',
+    name: leader.name,
+    moves: '${leader.moves}',
+    score: '${leader.score}',
+    style: textStyle(
+      17,
+      weight: leader.isYou ? FontWeight.w700 : FontWeight.w500,
+    ),
+    height: 46,
+    color: leader.isYou ? Palette.yellow : null,
+  );
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.rank,
+    required this.name,
+    required this.moves,
+    required this.score,
+    required this.style,
+    required this.height,
+    this.color,
+  });
+
+  final String rank, name, moves, score;
+  final TextStyle style;
+  final double height;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: height,
+    color: color,
+    padding: const EdgeInsets.fromLTRB(20, 0, 28, 0),
+    child: DefaultTextStyle(
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 32,
+            child: Text(
+              rank,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          Expanded(child: Text(name)),
+          SizedBox(width: 56, child: Text(moves, textAlign: TextAlign.right)),
+          SizedBox(width: 64, child: Text(score, textAlign: TextAlign.right)),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Первые три места на бумажных кубах.
+class _Podium extends StatelessWidget {
+  const _Podium(this.leaders);
+
+  static const places = 3;
+
+  /// Ширина куба, нижний край и место под имя над ним.
+  static const _width = 116.0, _base = 168.0, _caption = 42.0;
+
+  static const _steps = [
+    (left: 122.0, height: 116.0, color: Palette.yellow),
+    (left: 2.0, height: 84.0, color: Color(0xFFB9C4DA)),
+    (left: 242.0, height: 62.0, color: Color(0xFFE08A5B)),
+  ];
+
+  final List<Leader> leaders;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 360,
+    height: _base + 4,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        for (final (i, leader) in leaders.indexed)
+          if (_steps[i] case (:final left, :final height, :final color)) ...[
+            Positioned(
+              left: left,
+              top: _base - height,
+              child: CustomPaint(
+                size: Size(_width, height),
+                painter: _CubePainter(color),
+              ),
+            ),
+            Positioned(
+              left: left,
+              top: _base - height - _caption,
+              width: _width,
+              child: Column(
+                children: [
+                  Text(
+                    leader.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textStyle(16, weight: FontWeight.w700),
+                  ),
+                  Text(movesText(leader.moves), style: textStyle(14)),
+                ],
+              ),
+            ),
+            Positioned(
+              left: left,
+              top: _base - height + 26,
+              width: _width,
+              height: height - 26,
+              child: Center(
+                child: Text(
+                  '${leader.rank}',
+                  style: textStyle(
+                    height > 70 ? 32 : 24,
+                    weight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
           ],
-        ),
-      },
-    );
-  }
-
-  Widget _row(Leader leader) => Container(
-    height: 28,
-    padding: const EdgeInsets.symmetric(horizontal: 8),
-    decoration: BoxDecoration(
-      color: leader.isYou ? skin.windowInk.withAlpha(28) : null,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Row(
-      children: [
-        SizedBox(width: 28, child: Text('${leader.rank}')),
-        Expanded(
-          child: Text(
-            leader.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontWeight: leader.isYou ? FontWeight.w700 : null),
-          ),
-        ),
-        SizedBox(
-          width: 74,
-          child: Text(movesText(leader.moves), textAlign: TextAlign.right),
-        ),
-        SizedBox(
-          width: 50,
-          child: Text(
-            '${leader.score}',
-            textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ),
       ],
     ),
   );
 }
 
+class _CubePainter extends CustomPainter {
+  const _CubePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Size(:width, :height) = size;
+    final middle = width / 2;
+    void face(List<Offset> points, Color color) => canvas.drawPath(
+      Path()..addPolygon(points, true),
+      Paint()..color = color,
+    );
+    face([
+      const Offset(0, 14),
+      Offset(middle, 26),
+      Offset(middle, height),
+      Offset(0, height),
+    ], Color.lerp(color, Colors.white, 0.08)!);
+    face([
+      Offset(middle, 26),
+      Offset(width, 14),
+      Offset(width, height),
+      Offset(middle, height),
+    ], Color.lerp(color, Colors.black, 0.05)!);
+    face([
+      const Offset(0, 14),
+      Offset(middle, 2),
+      Offset(width, 14),
+      Offset(middle, 26),
+    ], Color.lerp(color, Colors.white, 0.25)!);
+  }
+
+  @override
+  bool shouldRepaint(_CubePainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Окно с именем. Стоит вверху, чтобы клавиатура не закрыла кнопку.
 class NamePanel extends StatelessWidget {
   const NamePanel({
     super.key,
-    required this.skin,
+    this.name,
+    this.submitText = 'Начать',
+    this.skipText = 'Играть без имени',
     required this.onSubmit,
     required this.onSkip,
   });
 
-  final Skin skin;
+  final String? name;
+  final String submitText, skipText;
   final void Function(String name) onSubmit;
   final VoidCallback onSkip;
 
   @override
-  Widget build(BuildContext context) => _Window(
-    skin: skin,
-    child: _NameForm(
-      onSubmit: onSubmit,
-      builder: (controller, submit) => Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+  Widget build(BuildContext context) => ColoredBox(
+    color: Palette.veil,
+    child: _Scene(
+      child: Stack(
         children: [
-          const Text(
-            'Как вас зовут?',
-            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Под этим именем ваш результат\nпопадёт в таблицу лидеров',
-            textAlign: TextAlign.center,
-            style: TextStyle(height: 1.4),
-          ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _NameField(
-              skin: skin,
-              controller: controller,
-              onSubmit: submit,
-              autofocus: true,
-            ),
-          ),
-          const SizedBox(height: 20),
-          _StartButton(skin, onPressed: submit),
-          const SizedBox(height: 4),
-          TextButton(
-            onPressed: onSkip,
-            child: Text(
-              'Играть без имени',
-              style: TextStyle(
-                fontFamily: skin.font,
-                color: skin.windowInk,
-                decoration: TextDecoration.underline,
+          Positioned(
+            left: 24,
+            top: 20,
+            child: _Sheet(
+              size: const Size(352, 378),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: _NameForm(
+                  name: name,
+                  onSubmit: onSubmit,
+                  builder: (controller, submit) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 28),
+                      Center(
+                        child: Text(
+                          'Как вас зовут?',
+                          maxLines: 1,
+                          style: textStyle(28, weight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 42,
+                        child: Text(
+                          'Под этим именем ваш результат попадёт в таблицу лидеров',
+                          textAlign: TextAlign.center,
+                          style: textStyle(15).copyWith(height: 1.4),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Ваше имя',
+                        style: textStyle(14, weight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      _NameField(controller: controller, onSubmit: submit),
+                      const SizedBox(height: 20),
+                      _SheetButton(submitText, width: 296, onPressed: submit),
+                      const SizedBox(height: 14),
+                      _SheetButton(
+                        skipText,
+                        width: 296,
+                        isPrimary: false,
+                        onPressed: onSkip,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -217,12 +496,85 @@ class NamePanel extends StatelessWidget {
   );
 }
 
-/// Кнопка с той же картинкой, что у кнопок сцены.
-class _StartButton extends StatelessWidget {
-  const _StartButton(this.skin, {required this.onPressed});
+/// Сцена 400×700 того же размера и на том же месте, что и у игры.
+class _Scene extends StatelessWidget {
+  const _Scene({required this.child});
 
-  final Skin skin;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: GestureDetector(
+      // Касания мимо окна не доходят до поля.
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: Center(
+        child: FittedBox(
+          child: SizedBox(
+            width: 400,
+            height: 700,
+            child: DefaultTextStyle(style: textStyle(15), child: child),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Sheet extends StatelessWidget {
+  const _Sheet({required this.size, required this.child});
+
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: const _SheetPainter(Palette.paper, fold: 22),
+    child: SizedBox.fromSize(size: size, child: child),
+  );
+}
+
+class _SheetPainter extends CustomPainter {
+  const _SheetPainter(this.color, {this.fold = 0});
+
+  final Color color;
+  final double fold;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      drawSheet(canvas, size, color: color, fold: fold);
+
+  @override
+  bool shouldRepaint(_SheetPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.fold != fold;
+}
+
+class _IconPainter extends CustomPainter {
+  const _IconPainter(this.draw);
+
+  final DrawIcon draw;
+
+  @override
+  void paint(Canvas canvas, Size size) => draw(canvas, size.width);
+
+  @override
+  bool shouldRepaint(_IconPainter oldDelegate) => oldDelegate.draw != draw;
+}
+
+/// Такая же кнопка, как в сцене. Без [onPressed] бледная.
+class _SheetButton extends StatelessWidget {
+  const _SheetButton(
+    this.label, {
+    required this.width,
+    required this.onPressed,
+    this.isPrimary = true,
+  });
+
+  final String label;
+  final double width;
   final VoidCallback? onPressed;
+  final bool isPrimary;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -232,31 +584,24 @@ class _StartButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onPressed,
       child: Opacity(
-        opacity: onPressed == null ? 0.5 : 1,
-        child: SizedBox(
-          width: 220,
-          height: 60,
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.center,
-            children: [
-              // Поля картинки заняты тенью.
-              Positioned(
-                left: -28,
-                top: -28,
-                width: 276,
-                height: 116,
-                child: _picture(skin, 'button_normal'),
+        opacity: onPressed == null ? 0.45 : 1,
+        child: CustomPaint(
+          painter: _SheetPainter(isPrimary ? Palette.red : Palette.soft),
+          child: SizedBox(
+            width: width,
+            height: isPrimary ? 60 : 48,
+            child: Center(
+              child: Text(
+                label,
+                style: isPrimary
+                    ? textStyle(
+                        20,
+                        weight: FontWeight.w700,
+                        color: Colors.white,
+                      )
+                    : textStyle(16, weight: FontWeight.w600),
               ),
-              Text(
-                'Начать',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: skin.buttonInk,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -264,87 +609,9 @@ class _StartButton extends StatelessWidget {
   );
 }
 
-Widget _picture(Skin skin, String name) => RawImage(
-  image: Flame.images.fromCache('${skin.name}/$name.webp'),
-  fit: BoxFit.fill,
-  filterQuality: FilterQuality.medium,
-);
-
-/// Окно того же размера и на том же месте, что окна сцены 400×700.
-class _Window extends StatelessWidget {
-  const _Window({required this.skin, required this.child, this.onTapOutside});
-
-  final Skin skin;
-  final Widget child;
-  final VoidCallback? onTapOutside;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: skin.veil,
-    child: DefaultTextStyle(
-      style: TextStyle(
-        fontFamily: skin.font,
-        fontSize: 12,
-        color: skin.windowInk,
-      ),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTapOutside,
-            ),
-          ),
-          Center(
-            child: FittedBox(
-              child: SizedBox(
-                width: 400,
-                height: 700,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // Поля картинки заняты тенью.
-                    Positioned(
-                      left: -52,
-                      top: 98,
-                      width: 504,
-                      height: 514,
-                      child: IgnorePointer(child: _picture(skin, 'window')),
-                    ),
-                    Positioned(
-                      left: 40,
-                      top: 190,
-                      width: 320,
-                      height: 330,
-                      // Касания внутри окна его не закрывают.
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {},
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                          child: child,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 /// Хранит набранное имя. Пока оно не годится, submit в [builder] равен null.
 class _NameForm extends StatefulWidget {
-  const _NameForm({
-    super.key,
-    this.name,
-    required this.onSubmit,
-    required this.builder,
-  });
+  const _NameForm({this.name, required this.onSubmit, required this.builder});
 
   final String? name;
   final void Function(String name) onSubmit;
@@ -375,44 +642,35 @@ class _NameFormState extends State<_NameForm> {
 }
 
 class _NameField extends StatelessWidget {
-  const _NameField({
-    required this.skin,
-    required this.controller,
-    required this.onSubmit,
-    this.autofocus = false,
-    this.suffixIcon,
-  });
+  const _NameField({required this.controller, required this.onSubmit});
 
-  final Skin skin;
   final TextEditingController controller;
   final VoidCallback? onSubmit;
-  final bool autofocus;
-  final Widget? suffixIcon;
 
   @override
   Widget build(BuildContext context) {
-    final ink = skin.windowInk;
-    final style = TextStyle(fontFamily: skin.font, fontSize: 13, color: ink);
-    final line = UnderlineInputBorder(
-      borderSide: BorderSide(color: ink.withAlpha(120)),
+    const border = OutlineInputBorder(
+      borderRadius: BorderRadius.zero,
+      borderSide: BorderSide(color: Palette.ink, width: 2),
     );
-    return TextField(
-      controller: controller,
-      autofocus: autofocus,
-      inputFormatters: [TextInputFormatter.withFunction(_fitName)],
-      style: style,
-      cursorColor: ink,
-      textInputAction: TextInputAction.done,
-      onSubmitted: (_) => onSubmit?.call(),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: 'Ваше имя',
-        hintStyle: style.copyWith(color: ink.withAlpha(160)),
-        enabledBorder: line,
-        focusedBorder: line.copyWith(
-          borderSide: BorderSide(color: ink, width: 2),
+    return SizedBox(
+      height: 52,
+      child: TextField(
+        controller: controller,
+        autofocus: true,
+        inputFormatters: [TextInputFormatter.withFunction(_fitName)],
+        style: textStyle(18, weight: FontWeight.w600),
+        cursorColor: Palette.red,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => onSubmit?.call(),
+        decoration: const InputDecoration(
+          filled: true,
+          fillColor: Colors.white,
+          hoverColor: Colors.transparent,
+          contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          enabledBorder: border,
+          focusedBorder: border,
         ),
-        suffixIcon: suffixIcon,
       ),
     );
   }

@@ -1,35 +1,19 @@
-import 'dart:ui';
-
 import 'package:flame/components.dart';
+import 'package:flutter/painting.dart';
 import 'package:match3_rules/match3_rules.dart';
 
+import '../ui/drawing.dart';
 import 'board_geometry.dart';
 
-/// Лёд в одной клетке, под фишкой. Нарисован кодом, поэтому одинаков во всех стилях.
+/// Лёд в одной клетке, под фигуркой.
 class IceTile extends PositionComponent {
   IceTile({required this.layers, super.position})
     : super(size: Vector2.all(cellSize));
 
   int layers;
 
-  static const _thin = Color(0xB36EC8F5), _thick = Color(0xE62F8FD8);
-
   @override
-  void render(Canvas canvas) {
-    final tile = RRect.fromRectAndRadius(
-      size.toRect().deflate(2),
-      const Radius.circular(9),
-    );
-    canvas
-      ..drawRRect(tile, Paint()..color = layers == 1 ? _thin : _thick)
-      ..drawRRect(
-        tile.deflate(1),
-        Paint()
-          ..color = const Color(0xF2FFFFFF)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-  }
+  void render(Canvas canvas) => drawIce(canvas, size.toRect(), layers: layers);
 }
 
 /// Лёд поля.

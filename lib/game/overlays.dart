@@ -7,12 +7,11 @@ import 'match3_game.dart';
 /// здесь нужны ввод имени и прокрутка.
 final leaderboardOverlays = <String, OverlayWidgetBuilder<Match3Game>>{
   Match3Game.leaderboardOverlay: (_, game) => LeaderboardPanel(
-    skin: game.shownSkin.value,
     cubit: game.leaderboard!,
     onClose: () => game.overlays.remove(Match3Game.leaderboardOverlay),
+    onPlay: game.playRecord,
   ),
   Match3Game.nameOverlay: (_, game) => NamePanel(
-    skin: game.shownSkin.value,
     onSubmit: (name) {
       game.leaderboard!.rename(name);
       game.overlays.remove(Match3Game.nameOverlay);

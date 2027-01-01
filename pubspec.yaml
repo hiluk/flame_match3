@@ -69,11 +69,19 @@ flutter:
 
   assets:
     - assets/audio/
-    - assets/images/soft/
-    - assets/images/glass/
-    - assets/images/paper/
-    # Шрифт загружается вместе со своим стилем, поэтому раздела fonts нет.
-    - assets/fonts/
+    - assets/images/
+
+  fonts:
+    - family: Geologica
+      fonts:
+        - asset: assets/fonts/Geologica-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Geologica-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Geologica-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Geologica-ExtraBold.ttf
+          weight: 800
 
   # To add assets to your application, add an assets section, like this:
   # assets:
